@@ -23,6 +23,7 @@ import {
   AuthDigestSchemeError,
   SmartAccountErrorCode,
   ValidationError,
+  WalletCodeNotAcceptedError,
 } from "../errors.js";
 import { normalizeHashHex, readInstanceWasmHash } from "../utils.js";
 
@@ -151,6 +152,12 @@ export function buildAuthDigestSchemeTable(
 /**
  * Resolve the digest scheme of the code a smart account currently runs.
  *
+ * When `acceptedWasmHashes` is supplied, also enforces that the account's live
+ * executable WASM hash is still accepted before signing (closing mid-session
+ * downgrade gaps with zero extra RPC calls).
+ *
+ * @throws {WalletCodeNotAcceptedError} If `acceptedWasmHashes` is provided and
+ *   the live executable hash is not accepted
  * @throws {AuthDigestSchemeError} If the account runs no WASM or a WASM hash
  *   missing from `schemes`
  */
@@ -158,6 +165,7 @@ export async function resolveAuthDigestScheme(
   deps: {
     rpc: Pick<rpc.Server, "getContractData">;
     schemes: ReadonlyMap<string, AuthDigestScheme>;
+    acceptedWasmHashes?: readonly string[];
   },
   contractId: string
 ): Promise<AuthDigestScheme> {
@@ -167,7 +175,22 @@ export async function resolveAuthDigestScheme(
   );
   const wasmHash = readInstanceWasmHash(instance);
   if (!wasmHash) {
+    if (deps.acceptedWasmHashes) {
+      throw new WalletCodeNotAcceptedError(
+        contractId,
+        "not-a-wasm-contract",
+        deps.acceptedWasmHashes
+      );
+    }
     throw new AuthDigestSchemeError(contractId, "not-a-wasm-contract");
+  }
+
+  if (deps.acceptedWasmHashes && !deps.acceptedWasmHashes.includes(wasmHash)) {
+    throw new WalletCodeNotAcceptedError(
+      contractId,
+      wasmHash,
+      deps.acceptedWasmHashes
+    );
   }
 
   const scheme = deps.schemes.get(wasmHash);

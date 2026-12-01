@@ -9,6 +9,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { SmartAccountKit } from "./kit";
 import { SmartAccountErrorCode, ValidationError } from "./errors";
+import { MemoryStorage } from "./storage/memory";
 import { buildAuthDigestSchemeTable } from "./kit/auth-digest-scheme";
 import { withUpdatedAddressCredentials } from "./kit/auth-payload";
 import {
@@ -841,5 +842,188 @@ describe("SmartAccountKit top-level surface", () => {
         authDigestSchemes: { ["ab".repeat(32)]: "concat" as never },
       })
     ).toThrow(ValidationError);
+  });
+
+  it("clears in-memory connection and emits walletDisconnected when silent restore expires", async () => {
+    const storage = new MemoryStorage();
+    await storage.saveSession({
+      contractId: "CACTIVE123",
+      credentialId: "cred-active",
+      connectedAt: 1,
+      expiresAt: 10,
+    });
+    const kit = new SmartAccountKit({
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      networkPassphrase: Networks.TESTNET,
+      accountWasmHash: PREIMAGE_HASH,
+      webauthnVerifierAddress: "CEXAMPLE",
+      storage,
+      indexerUrl: false,
+      horizonUrl: false,
+    });
+    (kit as unknown as { _contractId?: string; _credentialId?: string })._contractId =
+      "CACTIVE123";
+    (kit as unknown as { _contractId?: string; _credentialId?: string })._credentialId =
+      "cred-active";
+    const disconnected = vi.fn();
+    kit.events.on("walletDisconnected", disconnected);
+
+    expect(kit.isConnected).toBe(true);
+    await expect(kit.connectWallet()).resolves.toBeNull();
+    expect(kit.isConnected).toBe(false);
+    expect(disconnected).toHaveBeenCalledWith({ contractId: "CACTIVE123" });
+  });
+
+  it("prefers the currently connected credential in SignerManager.addPasskey()", async () => {
+    const storage = new MemoryStorage();
+    const contractId = "CWALLET123";
+    const baseCred = {
+      publicKey: new Uint8Array(65).fill(4),
+      contractId,
+      createdAt: 1,
+      deploymentStatus: "deployed" as const,
+      birthWasmHash: "aa".repeat(32),
+      creationTransactionHash: "11".repeat(32),
+      creationLedger: 100,
+    };
+    await storage.save({
+      ...baseCred,
+      credentialId: "cred-other",
+      birthConstructorArgsHash: "other-hash",
+    });
+    await storage.save({
+      ...baseCred,
+      credentialId: "cred-connected",
+      birthConstructorArgsHash: "connected-hash",
+    });
+
+    const kit = new SmartAccountKit({
+      rpcUrl: "https://soroban-testnet.stellar.org",
+      networkPassphrase: Networks.TESTNET,
+      accountWasmHash: PREIMAGE_HASH,
+      webauthnVerifierAddress: "CEXAMPLE",
+      storage,
+      indexerUrl: false,
+      horizonUrl: false,
+    });
+    (kit as unknown as { _contractId?: string; _credentialId?: string })._contractId =
+      contractId;
+    (kit as unknown as { _contractId?: string; _credentialId?: string })._credentialId =
+      "cred-connected";
+    (kit as unknown as { wallet: unknown }).wallet = {
+      add_signer: vi.fn().mockResolvedValue({ result: 1 }),
+    };
+    vi.spyOn(
+      kit as unknown as { createPasskey: () => Promise<unknown> },
+      "createPasskey"
+    ).mockResolvedValue({
+      rawResponse: { response: { transports: ["internal"] } },
+      credentialId: "cred-new-secondary",
+      publicKey: new Uint8Array(65).fill(4),
+    });
+
+    await kit.signers.addPasskey(0, "App", "alice");
+    const saved = await storage.get("cred-new-secondary");
+    expect(saved?.birthConstructorArgsHash).toBe("connected-hash");
+  });
+
+  it("prevents a stale failed silent restore from erasing a newer session or disconnecting a newer connection (both different and same wallet/ms)", async () => {
+    const now = Date.now();
+    for (const sameWallet of [false, true]) {
+      const storage = new MemoryStorage();
+      const initialSession = {
+        contractId: "CWALLET_A",
+        credentialId: "cred-a",
+        connectedAt: now,
+        expiresAt: now + 60_000,
+      };
+      await storage.saveSession(initialSession);
+
+      const kit = new SmartAccountKit({
+        rpcUrl: "https://soroban-testnet.stellar.org",
+        networkPassphrase: Networks.TESTNET,
+        accountWasmHash: PREIMAGE_HASH,
+        webauthnVerifierAddress: "CEXAMPLE",
+        storage,
+        indexerUrl: false,
+        horizonUrl: false,
+      });
+
+      const disconnected = vi.fn();
+      kit.events.on("walletDisconnected", disconnected);
+
+      let rejectStale!: (err: unknown) => void;
+      let staleStarted!: () => void;
+      const staleStartedPromise = new Promise<void>((resolve) => {
+        staleStarted = resolve;
+      });
+      const stalePromise = new Promise<never>((_resolve, reject) => {
+        rejectStale = reject;
+      });
+      const connectSpy = vi
+        .spyOn(
+          kit as unknown as {
+            connectWithCredentials: (...args: unknown[]) => Promise<unknown>;
+          },
+          "connectWithCredentials"
+        )
+        .mockImplementationOnce(() => {
+          staleStarted();
+          return stalePromise;
+        })
+        .mockImplementationOnce(async () => {
+          const targetContract = sameWallet ? "CWALLET_A" : "CWALLET_B";
+          const targetCred = sameWallet ? "cred-a" : "cred-b";
+          // Intentionally use the exact same `now` timestamp to exercise the
+          // same-millisecond session-equality edge case.
+          await storage.saveSession({
+            contractId: targetContract,
+            credentialId: targetCred,
+            connectedAt: now,
+            expiresAt: now + 60_000,
+          });
+          (
+            kit as unknown as {
+              setConnectedState: (c: string, id: string) => void;
+            }
+          ).setConnectedState(targetContract, targetCred);
+          return {
+            contractId: targetContract,
+            credentialId: targetCred,
+            credential: {
+              credentialId: targetCred,
+              publicKey: new Uint8Array(65).fill(4),
+              contractId: targetContract,
+              createdAt: now,
+            },
+          };
+        });
+
+      const restore1 = kit.connectWallet();
+      await staleStartedPromise;
+      // Start and finish a newer explicit connection while restore1 is still in flight
+      const newer = await kit.connectWallet({
+        contractId: sameWallet ? "CWALLET_A" : "CWALLET_B",
+        credentialId: sameWallet ? "cred-a" : "cred-b",
+      });
+      expect(newer?.contractId).toBe(sameWallet ? "CWALLET_A" : "CWALLET_B");
+
+      // Now release restore1's stale ownership failure
+      const { WalletOwnershipError } = await import("./errors");
+      rejectStale(new WalletOwnershipError("stale rule 3000"));
+      await expect(restore1).resolves.toBeNull();
+
+      // Newer connection and newer saved session MUST remain intact, with zero disconnect event
+      expect(kit.isConnected).toBe(true);
+      expect(kit.contractId).toBe(sameWallet ? "CWALLET_A" : "CWALLET_B");
+      expect(await storage.getSession()).toEqual({
+        contractId: sameWallet ? "CWALLET_A" : "CWALLET_B",
+        credentialId: sameWallet ? "cred-a" : "cred-b",
+        connectedAt: now,
+        expiresAt: now + 60_000,
+      });
+      expect(disconnected).not.toHaveBeenCalled();
+      connectSpy.mockRestore();
+    }
   });
 });

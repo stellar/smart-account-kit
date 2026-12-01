@@ -8,7 +8,7 @@ import {
 } from "./wallet-ops";
 import { deriveContractAddress, generateChallenge } from "../utils";
 import { MemoryStorage } from "../storage/memory";
-import { WalletProvenanceError } from "../errors";
+import { WalletOwnershipError, WalletProvenanceError } from "../errors";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@simplewebauthn/browser";
 
 vi.mock("../utils", async () => {
@@ -1184,7 +1184,179 @@ describe("wallet-ops", () => {
       );
       expect(authenticateWithUv).toHaveBeenCalledWith(credentialId);
       expect(result.contractId).toBe(DERIVED_CONTRACT_ID);
+
+      // Even when requireFreshProof is false and the credential is locallyApproved,
+      // an explicitly supplied proof (e.g. from `{ prompt: true }`) MUST still be verified.
+      const proofWithoutUv = await makeAssertion(0x01);
+      await expect(
+        connectWithCredentials(
+          baseDeps,
+          credentialId,
+          DERIVED_CONTRACT_ID,
+          proofWithoutUv,
+          true,
+          false
+        )
+      ).rejects.toThrow(/User Verified flag is not set/i);
+
+      // Maps ContractError #3000 (ContextRuleNotFound) to WalletOwnershipError
+      await expect(
+        connectWithCredentials(
+          {
+            ...baseDeps,
+            readContextRule: vi
+              .fn()
+              .mockRejectedValue(new Error("HostError: Error(Contract, #3000)")),
+          },
+          credentialId,
+          DERIVED_CONTRACT_ID,
+          undefined,
+          false,
+          false
+        )
+      ).rejects.toMatchObject({
+        name: "WalletOwnershipError",
+        context: expect.objectContaining({ reason: "context_rule_not_found" }),
+      });
+
+      // Pending row (contractId === "") preserves deploymentTransactionHash & lastUsedAt
+      // while resetting secondary fields; switching contractId strips stale wallet fields.
+      const pendingSave = vi.fn().mockResolvedValue(undefined);
+      const pendingRes = await connectWithCredentials(
+        {
+          ...baseDeps,
+          storage: {
+            ...createStorageMock(),
+            get: vi.fn().mockResolvedValue({
+              credentialId,
+              publicKey,
+              contractId: "",
+              createdAt: 10,
+              nickname: "Pending",
+              deploymentTransactionHash: "tx-pending",
+              lastUsedAt: 999,
+              isPrimary: false,
+              contextRuleId: 5,
+              associationVerified: true,
+            }),
+            save: pendingSave,
+          } as never,
+          lookupWalletCandidates: vi.fn().mockResolvedValue({
+            schema: 2,
+            complete: true,
+            indexedThroughLedger: 500,
+            candidates: [
+              {
+                contractId: DERIVED_CONTRACT_ID,
+                birthWasmHash: ACCEPTED_WASM_HASH,
+                creationTransactionHash: "12".repeat(32),
+                creationLedger: 123,
+              },
+            ],
+          }),
+          authenticateCredential: vi.fn().mockResolvedValue(await makeAssertion(0x05)),
+        },
+        credentialId,
+        DERIVED_CONTRACT_ID,
+        undefined,
+        true,
+        false
+      );
+      expect(pendingRes.credential.deploymentTransactionHash).toBe("tx-pending");
+      expect(pendingRes.credential.lastUsedAt).toBe(999);
+      expect(pendingRes.credential.isPrimary).toBe(true);
+      expect(pendingRes.credential.contextRuleId).toBeUndefined();
+
+      const switchSave = vi.fn().mockResolvedValue(undefined);
+      const switchedRes = await connectWithCredentials(
+        {
+          ...baseDeps,
+          storage: {
+            ...createStorageMock(),
+            get: vi.fn().mockResolvedValue({
+              credentialId,
+              publicKey,
+              contractId: "COTHERCONTRACT",
+              createdAt: 10,
+              nickname: "OldWallet",
+              deploymentTransactionHash: "tx-old-wallet",
+              lastUsedAt: 555,
+              isPrimary: false,
+              contextRuleId: 7,
+              associationVerified: true,
+            }),
+            save: switchSave,
+          } as never,
+          lookupWalletCandidates: vi.fn().mockResolvedValue({
+            schema: 2,
+            complete: true,
+            indexedThroughLedger: 500,
+            candidates: [
+              {
+                contractId: DERIVED_CONTRACT_ID,
+                birthWasmHash: ACCEPTED_WASM_HASH,
+                creationTransactionHash: "12".repeat(32),
+                creationLedger: 123,
+              },
+            ],
+          }),
+          authenticateCredential: vi.fn().mockResolvedValue(await makeAssertion(0x05)),
+        },
+        credentialId,
+        DERIVED_CONTRACT_ID,
+        undefined,
+        true,
+        false
+      );
+      expect(switchedRes.credential.nickname).toBe("OldWallet");
+      expect(switchedRes.credential.deploymentTransactionHash).toBeUndefined();
+      expect(switchedRes.credential.lastUsedAt).toBeUndefined();
+      expect(switchedRes.credential.contextRuleId).toBeUndefined();
+      expect(switchedRes.credential.isPrimary).toBe(true);
     });
+  });
+
+  it("clears matching connected state on expired or invalidated silent restore", async () => {
+    const clearConnectedStateIfMatches = vi.fn();
+    const storage = createStorageMock();
+    storage.getSession.mockResolvedValue({
+      contractId: "CACTIVE",
+      credentialId: "cred-active",
+      connectedAt: 1,
+      expiresAt: 10,
+    });
+    const events = createEventMock();
+
+    await expect(
+      connectWallet({
+        storage: storage as never,
+        events: events as never,
+        webAuthn: { startAuthentication: vi.fn() },
+        connectWithCredentials: vi.fn(),
+        clearConnectedStateIfMatches,
+      })
+    ).resolves.toBeNull();
+    expect(clearConnectedStateIfMatches).toHaveBeenCalledWith("CACTIVE", "cred-active");
+
+    clearConnectedStateIfMatches.mockClear();
+    storage.getSession.mockResolvedValue({
+      contractId: "CACTIVE",
+      credentialId: "cred-active",
+      connectedAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    });
+    await expect(
+      connectWallet({
+        storage: storage as never,
+        events: events as never,
+        webAuthn: { startAuthentication: vi.fn() },
+        connectWithCredentials: vi
+          .fn()
+          .mockRejectedValue(new WalletOwnershipError("removed")),
+        clearConnectedStateIfMatches,
+      })
+    ).resolves.toBeNull();
+    expect(clearConnectedStateIfMatches).toHaveBeenCalledWith("CACTIVE", "cred-active");
   });
 
   it("disconnects and emits a walletDisconnected event", async () => {

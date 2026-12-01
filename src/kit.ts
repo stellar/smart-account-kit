@@ -133,6 +133,7 @@ import {
   connectWithCredentials,
   disconnect,
 } from "./kit/wallet-ops.js";
+import { rawIdMatchesId } from "./kit/wallet-provenance.js";
 import {
   buildDeployTransaction,
   submitDeploymentTx,
@@ -286,6 +287,7 @@ export class SmartAccountKit {
   // State
   private _credentialId?: string;
   private _contractId?: string;
+  private _connectionSeq = 0;
 
   /** Smart account contract client (after connection) */
   public wallet?: SmartAccountClient;
@@ -574,7 +576,13 @@ export class SmartAccountKit {
       createPasskey: (appName, userName) => this.createPasskey(appName, userName),
       getVerifiedCredential: async (contractId) => {
         const credentials = await this.storage.getByContract(contractId);
-        return credentials.find(
+        const ordered = this._credentialId
+          ? [
+              ...credentials.filter((c) => c.credentialId === this._credentialId),
+              ...credentials.filter((c) => c.credentialId !== this._credentialId),
+            ]
+          : credentials;
+        return ordered.find(
           (credential) =>
             credential.deploymentStatus === "deployed" &&
             credential.birthWasmHash !== undefined &&
@@ -605,6 +613,7 @@ export class SmartAccountKit {
       rpName: this.rpName,
       getContractId: () => this._contractId,
       setConnectedState: (contractId, credentialId) => {
+        this._connectionSeq += 1;
         this._contractId = contractId;
         this._credentialId = credentialId;
       },
@@ -783,6 +792,7 @@ export class SmartAccountKit {
    * @internal
    */
   private setConnectedState(contractId: string, credentialId: string): void {
+    this._connectionSeq += 1;
     this._contractId = contractId;
     this._credentialId = credentialId;
     this.initializeWallet(contractId);
@@ -793,6 +803,7 @@ export class SmartAccountKit {
    * @internal
    */
   private clearConnectedState(): void {
+    this._connectionSeq += 1;
     this._contractId = undefined;
     this._credentialId = undefined;
     this.wallet = undefined;
@@ -1079,6 +1090,17 @@ export class SmartAccountKit {
                 proof,
                 allowAuthentication
               ),
+        getConnectionSeq: () => this._connectionSeq,
+        clearConnectedStateIfMatches: (contractId, credentialId, expectedSeq) => {
+          if (
+            (expectedSeq === undefined || this._connectionSeq === expectedSeq) &&
+            this._contractId === contractId &&
+            this._credentialId === credentialId
+          ) {
+            this.clearConnectedState();
+            this.events.emit("walletDisconnected", { contractId });
+          }
+        },
       },
       options
     );
@@ -1134,7 +1156,10 @@ export class SmartAccountKit {
               timeout: 60_000,
             },
           });
-          if (response.id !== expectedCredentialId) {
+          if (
+            response.id !== expectedCredentialId ||
+            !rawIdMatchesId(response.rawId, expectedCredentialId)
+          ) {
             throw new ValidationError(
               "The passkey returned a different credential during ownership verification"
             );
@@ -1410,7 +1435,11 @@ export class SmartAccountKit {
   /** @internal */
   private resolveAuthDigestScheme(contractId: string): Promise<AuthDigestScheme> {
     return resolveAuthDigestScheme(
-      { rpc: this.rpc, schemes: this.authDigestSchemes },
+      {
+        rpc: this.rpc,
+        schemes: this.authDigestSchemes,
+        acceptedWasmHashes: this.acceptedWasmHashes,
+      },
       contractId
     );
   }

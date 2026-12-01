@@ -165,6 +165,9 @@ export function contractErrorFromCode(
  * @param diagnostic - A diagnostic string, Error, or any value to stringify
  */
 export function decodeContractError(diagnostic: unknown): ContractError | null {
+  if (diagnostic instanceof ContractError) {
+    return diagnostic;
+  }
   const text = diagnosticToString(diagnostic);
   const match = text.match(CONTRACT_ERROR_PATTERN);
   if (!match) return null;

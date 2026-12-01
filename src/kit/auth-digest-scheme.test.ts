@@ -11,6 +11,7 @@ import {
   AuthDigestSchemeError,
   SmartAccountErrorCode,
   ValidationError,
+  WalletCodeNotAcceptedError,
 } from "../errors";
 import { makeContract } from "../managers/test-utils";
 
@@ -152,5 +153,25 @@ describe("resolveAuthDigestScheme", () => {
     const error = await resolveAuthDigestScheme({ rpc, schemes }, CONTRACT).catch((e) => e);
     expect(error).toBeInstanceOf(AuthDigestSchemeError);
     expect(error.context).toEqual({ contractId: CONTRACT, actual: "not-a-wasm-contract" });
+  });
+
+  it("enforces acceptedWasmHashes before scheme lookup to prevent mid-session downgrades", async () => {
+    const legacyRpc = rpcReturning(
+      xdr.ContractExecutable.contractExecutableWasm(Buffer.from(LEGACY_HASH, "hex"))
+    );
+
+    await expect(
+      resolveAuthDigestScheme(
+        { rpc: legacyRpc, schemes, acceptedWasmHashes: [PREIMAGE_HASH] },
+        CONTRACT
+      )
+    ).rejects.toThrow(WalletCodeNotAcceptedError);
+
+    await expect(
+      resolveAuthDigestScheme(
+        { rpc: legacyRpc, schemes, acceptedWasmHashes: [LEGACY_HASH, PREIMAGE_HASH] },
+        CONTRACT
+      )
+    ).resolves.toBe("legacy-concat");
   });
 });

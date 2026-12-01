@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "./memory";
 import type { StoredCredential, StoredSession } from "../types";
 
@@ -74,5 +74,19 @@ describe("MemoryStorage", () => {
     await store.clear();
     expect(await store.getAll()).toHaveLength(0);
     expect(await store.getSession()).toBeNull();
+  });
+
+  it("works in browser environments without a global Buffer and isolates publicKey copies", async () => {
+    vi.stubGlobal("Buffer", undefined);
+    try {
+      const store = new MemoryStorage();
+      const cred = makeCredential("browser-cred", "C1");
+      await store.save(cred);
+      cred.publicKey[0] = 99;
+      const got = await store.get("browser-cred");
+      expect(got?.publicKey[0]).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
