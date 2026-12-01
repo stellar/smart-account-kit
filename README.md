@@ -136,7 +136,7 @@ const kit = new SmartAccountKit({
 | `rpcUrl` | `string` | Yes | Stellar RPC URL |
 | `networkPassphrase` | `string` | Yes | Network passphrase |
 | `accountWasmHash` | `string` | Yes | Smart account WASM hash for deployment |
-| `acceptedWasmHashes` | `string[]` | No | Current code identities accepted for every connection. Defaults to `[accountWasmHash]`. Add each approved upgrade hash — see [security notes](./docs/security-deterministic-deployer.md) |
+| `acceptedWasmHashes` | `string[]` | No | Current code identities accepted for every connection and signing resolution. Defaults to `[accountWasmHash]`. Add each approved upgrade hash before upgrading and keep legacy hashes until wallets upgrade — see [security notes](./docs/security-deterministic-deployer.md) |
 | `acceptedBirthWasmHashes` | `string[]` | No | Code identities accepted in immutable wallet creation history. Defaults to `[accountWasmHash]`. Keep this list constructor-compatible and narrow |
 | `authDigestSchemes` | `Record<string, AuthDigestScheme>` | No | Authorization digest scheme (`legacy-concat` or `preimage-v1`) per account WASM hash. Merged over built-in entries for the canonical deployments. Signing fails with `AuthDigestSchemeError` for a hash with no entry |
 | `horizonUrl` | `string \| false` | No | Full-history fallback for birth verification. Known public networks use official Horizon services by default |

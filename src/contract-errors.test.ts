@@ -178,4 +178,10 @@ describe("transaction failure helpers", () => {
     expect(failure.error).toBeInstanceOf(SubmissionError);
     expect(failure.hash).toBe("tx-hash");
   });
+
+  it("decodeContractError passes through an already-typed ContractError", () => {
+    const existing = contractErrorFromCode(3000)!;
+    expect(decodeContractError(existing)).toBe(existing);
+    expect(decodeContractError(existing)?.contractCode).toBe(3000);
+  });
 });

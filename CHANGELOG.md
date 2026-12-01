@@ -2,6 +2,19 @@
 
 All reviews in this changelog are internal engineering reviews unless a linked report states otherwise.
 
+## Unreleased
+
+### Fixed
+
+- `resolveAuthDigestScheme` now enforces `acceptedWasmHashes` before looking up the authorization digest scheme during signing, throwing `WalletCodeNotAcceptedError` if the wallet's live executable is not an accepted WASM hash (including non-WASM executables, which previously threw `AuthDigestSchemeError`). Passing an explicit internal `authDigestScheme` override skips this live check.
+- `connectWithCredentials` now always verifies a supplied WebAuthn `proof` (including for locally approved credentials on `connectWallet({ prompt: true })` or `{ fresh: true }`), requiring `rpId` and `allowedOrigins` whenever a fresh assertion is verified.
+- `decodeContractError` now passes through existing `ContractError` instances, and `connectWithCredentials` maps missing context rules (`Error(Contract, #3000)` / `ContextRuleNotFound`) to `WalletOwnershipError` so expired or removed rules end silent restore cleanly with `null`.
+- Failed or expired silent session restores now clear matching in-memory connection state (`kit.isConnected = false`) and emit `walletDisconnected`.
+- `connectWithCredentials` now persists the credential and session before updating in-memory state and emitting `walletConnected`, and rebuilds `StoredCredential` cleanly when switching wallets while preserving `deploymentTransactionHash` and `lastUsedAt` for pending rows (`contractId: ""`).
+- `verifyAssertionClaims` and `authenticateCredential` now guard malformed JSON `"null"` `clientDataJSON`, check `type === "public-key"`, cap pre-decode payload lengths, wrap `crypto.subtle.verify` errors, and verify `rawId` byte-equivalence with `id` (preserving padded base64url and standard base64 `rawId` values from custom adapters).
+- `SignerManager.addPasskey` now prefers the currently connected credential when looking up a verified credential for the wallet.
+- `MemoryStorage` now avoids assuming a global `Buffer` when deep-cloning stored credentials.
+
 ## 0.11.0 — 2026-11-27
 
 This release ships alongside `smart-account-kit-bindings@0.6.0`. Redeploy the relayer proxy to get

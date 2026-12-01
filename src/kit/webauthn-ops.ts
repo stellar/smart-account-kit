@@ -130,7 +130,10 @@ export interface SignAuthEntryOptions {
   signer?: ContractSigner;
   /** Internal declaration from a dedicated admin transaction path. */
   walletMutationHostFunction?: xdr.HostFunction;
-  /** Internal: a scheme the caller already resolved for this wallet. */
+  /**
+   * Internal: a scheme the caller already resolved for this wallet.
+   * Supplying this skips `resolveAuthDigestScheme` (and its live `acceptedWasmHashes` check).
+   */
   authDigestScheme?: AuthDigestScheme;
 }
 

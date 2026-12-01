@@ -371,19 +371,43 @@ export type FreshAssertionResult =
   | { ok: true }
   | { ok: false; reason: FreshAssertionFailure; detail: string };
 
-export interface FreshAssertionPolicy {
+export interface AssertionClaimsPolicy {
   expectedChallenge: string;
-  expectedCredentialId: string;
+  expectedCredentialId?: string;
   rpId: string;
-  publicKey: Uint8Array;
   allowedOrigins?: readonly string[];
   requireUserVerification?: boolean;
 }
 
+export interface FreshAssertionPolicy extends AssertionClaimsPolicy {
+  expectedCredentialId: string;
+  publicKey: Uint8Array;
+}
+
+export interface VerifiedAssertionClaims {
+  readonly credentialId: string;
+  readonly clientDataJSON: Uint8Array;
+  readonly authenticatorData: Uint8Array;
+  readonly compactSignature: Uint8Array;
+  readonly signedBytes: Uint8Array;
+  readonly digest: Uint8Array;
+}
+
+export type AssertionClaimsResult =
+  | { ok: true; claims: VerifiedAssertionClaims }
+  | { ok: false; reason: FreshAssertionFailure; detail: string };
+
+// Pre-decode encoded-length ceilings prevent unbounded memory allocation on
+// oversized untrusted WebAuthn responses while remaining lenient to padded
+// base64url or standard base64 from custom adapters.
+const MAX_CLIENT_DATA_ENCODED_LEN = 12_288;
+const MAX_AUTHENTICATOR_DATA_ENCODED_LEN = 6_144;
+const MAX_SIGNATURE_ENCODED_LEN = 512;
+
 function assertionFail(
   reason: FreshAssertionFailure,
   detail: string
-): FreshAssertionResult {
+): { ok: false; reason: FreshAssertionFailure; detail: string } {
   return { ok: false, reason, detail };
 }
 
@@ -393,23 +417,84 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-/** Verify a fresh WebAuthn assertion under an on-chain P-256 public key. */
-export async function verifyFreshAssertion(
+const FLEXIBLE_BASE64_RE = /^[A-Za-z0-9+/_-]+=*$/;
+
+/**
+ * Verify that an optional WebAuthn `rawId` encodes the exact same bytes as `id`.
+ * Accepts identical strings, padded base64url, and standard base64 from custom
+ * WebAuthn adapters while rejecting non-base64 characters or mismatched decoded bytes.
+ */
+export function rawIdMatchesId(rawId: unknown, id: string): boolean {
+  if (rawId === undefined) return true;
+  if (typeof rawId !== "string" || rawId.length === 0) return false;
+  if (rawId === id) return true;
+  if (!FLEXIBLE_BASE64_RE.test(rawId) || !FLEXIBLE_BASE64_RE.test(id)) {
+    return false;
+  }
+  const normalize = (s: string) =>
+    s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const rawBytes = base64url.toBuffer(normalize(rawId));
+  const idBytes = base64url.toBuffer(normalize(id));
+  return rawBytes.length > 0 && rawBytes.equals(idBytes);
+}
+
+/**
+ * Verify all key-independent WebAuthn assertion claims, origin, RP ID hash,
+ * UP/UV flags, and DER signature framing before performing public-key
+ * operations.
+ */
+export function verifyAssertionClaims(
   response: AuthenticationResponseJSON,
-  policy: FreshAssertionPolicy
-): Promise<FreshAssertionResult> {
-  if (response.id !== policy.expectedCredentialId) {
+  policy: AssertionClaimsPolicy
+): AssertionClaimsResult {
+  if (!response || typeof response !== "object" || !response.response) {
+    return assertionFail("client_data", "the WebAuthn assertion response is malformed");
+  }
+  if (response.type !== undefined && response.type !== "public-key") {
+    return assertionFail("type", "the assertion response type is not public-key");
+  }
+  if (typeof response.id !== "string" || response.id.length === 0) {
+    return assertionFail("key_id", "the assertion credential id is missing");
+  }
+  if (!rawIdMatchesId(response.rawId, response.id)) {
+    return assertionFail("key_id", "the assertion rawId does not match id");
+  }
+  if (
+    policy.expectedCredentialId !== undefined &&
+    response.id !== policy.expectedCredentialId
+  ) {
     return assertionFail("key_id", "the assertion credential id does not match");
   }
 
-  let clientData: { type?: unknown; challenge?: unknown; origin?: unknown };
+  const encodedClientData = response.response.clientDataJSON;
+  if (
+    typeof encodedClientData !== "string" ||
+    encodedClientData.length === 0 ||
+    encodedClientData.length > MAX_CLIENT_DATA_ENCODED_LEN
+  ) {
+    return assertionFail("client_data", "clientDataJSON is missing or exceeds size limit");
+  }
+
+  let parsedClientData: unknown;
   let clientDataJSON: Buffer;
   try {
-    clientDataJSON = base64url.toBuffer(response.response.clientDataJSON);
-    clientData = JSON.parse(clientDataJSON.toString("utf8"));
+    clientDataJSON = base64url.toBuffer(encodedClientData);
+    parsedClientData = JSON.parse(clientDataJSON.toString("utf8"));
   } catch {
     return assertionFail("client_data", "clientDataJSON is not valid JSON");
   }
+  if (
+    !parsedClientData ||
+    typeof parsedClientData !== "object" ||
+    Array.isArray(parsedClientData)
+  ) {
+    return assertionFail("client_data", "clientDataJSON is not a JSON object");
+  }
+  const clientData = parsedClientData as {
+    type?: unknown;
+    challenge?: unknown;
+    origin?: unknown;
+  };
   if (clientData.type !== "webauthn.get") {
     return assertionFail("type", "clientDataJSON.type is not webauthn.get");
   }
@@ -426,9 +511,15 @@ export async function verifyFreshAssertion(
     return assertionFail("origin", "the assertion origin is not allowed");
   }
 
-  const authenticatorData = base64url.toBuffer(
-    response.response.authenticatorData
-  );
+  const encodedAuthData = response.response.authenticatorData;
+  if (
+    typeof encodedAuthData !== "string" ||
+    encodedAuthData.length === 0 ||
+    encodedAuthData.length > MAX_AUTHENTICATOR_DATA_ENCODED_LEN
+  ) {
+    return assertionFail("authenticator_data", "authenticatorData is missing or exceeds size limit");
+  }
+  const authenticatorData = base64url.toBuffer(encodedAuthData);
   if (authenticatorData.length < AUTHENTICATOR_DATA_MIN_SIZE) {
     return assertionFail("authenticator_data", "authenticatorData is too short");
   }
@@ -445,20 +536,58 @@ export async function verifyFreshAssertion(
   ) {
     return assertionFail("user_verification", "the User Verified flag is not set");
   }
+
+  const encodedSignature = response.response.signature;
   if (
-    policy.publicKey.length !== P256_PUBLIC_KEY_SIZE ||
-    policy.publicKey[0] !== 0x04
+    typeof encodedSignature !== "string" ||
+    encodedSignature.length === 0 ||
+    encodedSignature.length > MAX_SIGNATURE_ENCODED_LEN
   ) {
-    return assertionFail("public_key", "the public key is not an uncompressed P-256 key");
+    return assertionFail("signature", "the signature is missing or exceeds size limit");
   }
 
   let signature: Uint8Array;
   try {
-    signature = compactSignature(
-      base64url.toBuffer(response.response.signature)
-    );
+    signature = compactSignature(base64url.toBuffer(encodedSignature));
   } catch {
     return assertionFail("signature", "the DER signature is malformed");
+  }
+  if (signature.length !== 64) {
+    return assertionFail("signature", "the compact signature is not 64 bytes");
+  }
+
+  const signedBytes = new Uint8Array(
+    Buffer.concat([authenticatorData, hash(clientDataJSON)])
+  );
+  const digest = new Uint8Array(hash(Buffer.from(signedBytes)));
+
+  return {
+    ok: true,
+    claims: {
+      credentialId: response.id,
+      clientDataJSON: new Uint8Array(clientDataJSON),
+      authenticatorData: new Uint8Array(authenticatorData),
+      compactSignature: signature,
+      signedBytes,
+      digest,
+    },
+  };
+}
+
+/**
+ * Verify a pre-parsed compact P-256 WebAuthn assertion signature under one
+ * uncompressed 65-byte P-256 public key using WebCrypto.
+ */
+export async function verifyAssertionSignature(
+  signedBytes: Uint8Array,
+  signature: Uint8Array,
+  publicKey: Uint8Array
+): Promise<FreshAssertionResult> {
+  if (
+    publicKey.length !== P256_PUBLIC_KEY_SIZE ||
+    publicKey[0] !== 0x04
+  ) {
+    return assertionFail("public_key", "the public key is not an uncompressed P-256 key");
   }
   if (signature.length !== 64) {
     return assertionFail("signature", "the compact signature is not 64 bytes");
@@ -472,7 +601,7 @@ export async function verifyFreshAssertion(
   try {
     key = await subtle.importKey(
       "raw",
-      toArrayBuffer(policy.publicKey),
+      toArrayBuffer(publicKey),
       { name: "ECDSA", namedCurve: "P-256" },
       false,
       ["verify"]
@@ -480,19 +609,34 @@ export async function verifyFreshAssertion(
   } catch {
     return assertionFail("public_key", "WebCrypto rejected the public key");
   }
-  const signed = Buffer.concat([
-    authenticatorData,
-    hash(clientDataJSON),
-  ]);
-  const valid = await subtle.verify(
-    { name: "ECDSA", hash: "SHA-256" },
-    key,
-    toArrayBuffer(signature),
-    toArrayBuffer(signed)
-  );
+  let valid: boolean;
+  try {
+    valid = await subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      toArrayBuffer(signature),
+      toArrayBuffer(signedBytes)
+    );
+  } catch {
+    return assertionFail("signature", "WebCrypto failed to verify the P-256 signature");
+  }
   return valid
     ? { ok: true }
     : assertionFail("signature", "the P-256 signature does not verify");
+}
+
+/** Verify a fresh WebAuthn assertion under an on-chain P-256 public key. */
+export async function verifyFreshAssertion(
+  response: AuthenticationResponseJSON,
+  policy: FreshAssertionPolicy
+): Promise<FreshAssertionResult> {
+  const claims = verifyAssertionClaims(response, policy);
+  if (!claims.ok) return claims;
+  return verifyAssertionSignature(
+    claims.claims.signedBytes,
+    claims.claims.compactSignature,
+    policy.publicKey
+  );
 }
 
 /** Read the uncompressed P-256 public key from one External signer. */

@@ -5,6 +5,7 @@ import base64url from "../base64url.js";
 import type {
   StorageAdapter,
   StoredCredential,
+  StoredSession,
   CreateWalletResult,
   ConnectWalletResult,
   TransactionResult,
@@ -31,7 +32,7 @@ import {
   WalletOwnershipError,
   WalletProvenanceError,
 } from "../errors.js";
-import { failedTransaction } from "../contract-errors.js";
+import { decodeContractError, failedTransaction } from "../contract-errors.js";
 import {
   describeDeploymentBirth,
   prepareDeploymentArtifacts,
@@ -193,6 +194,19 @@ export async function createWallet(
   };
 }
 
+export function sessionsMatch(
+  a: StoredSession | null,
+  b: StoredSession
+): boolean {
+  if (!a) return false;
+  return (
+    a.contractId === b.contractId &&
+    a.credentialId === b.credentialId &&
+    a.connectedAt === b.connectedAt &&
+    a.expiresAt === b.expiresAt
+  );
+}
+
 export async function connectWallet(
   deps: {
     storage: StorageAdapter;
@@ -208,6 +222,12 @@ export async function connectWallet(
       allowAuthentication?: boolean,
       requireFreshProof?: boolean
     ) => Promise<ConnectWalletResult>;
+    getConnectionSeq?: () => number;
+    clearConnectedStateIfMatches?: (
+      contractId: string,
+      credentialId: string,
+      expectedSeq?: number
+    ) => void;
   },
   options?: {
     credentialId?: string;
@@ -227,14 +247,46 @@ export async function connectWallet(
   }
 
   if (!options?.fresh) {
+    const startSeq = deps.getConnectionSeq?.();
     const session = await deps.storage.getSession();
+    const invalidateStaleSession = async (
+      target: StoredSession,
+      emitExpired: boolean
+    ): Promise<void> => {
+      if (startSeq !== undefined && deps.getConnectionSeq?.() !== startSeq) {
+        return;
+      }
+      const currentSession = await deps.storage.getSession();
+      if (startSeq !== undefined && deps.getConnectionSeq?.() !== startSeq) {
+        return;
+      }
+      if (!sessionsMatch(currentSession, target)) {
+        return;
+      }
+      if (emitExpired) {
+        deps.events.emit("sessionExpired", {
+          contractId: target.contractId,
+          credentialId: target.credentialId,
+        });
+      }
+      await deps.storage.clearSession();
+      if (startSeq !== undefined) {
+        deps.clearConnectedStateIfMatches?.(
+          target.contractId,
+          target.credentialId,
+          startSeq
+        );
+      } else {
+        deps.clearConnectedStateIfMatches?.(
+          target.contractId,
+          target.credentialId
+        );
+      }
+    };
+
     if (session) {
       if (session.expiresAt && Date.now() > session.expiresAt) {
-        deps.events.emit("sessionExpired", {
-          contractId: session.contractId,
-          credentialId: session.credentialId,
-        });
-        await deps.storage.clearSession();
+        await invalidateStaleSession(session, true);
       } else {
         try {
           return await deps.connectWithCredentials(
@@ -251,7 +303,7 @@ export async function connectWallet(
           ) {
             throw error;
           }
-          await deps.storage.clearSession();
+          await invalidateStaleSession(session, false);
           if (!options?.prompt) return null;
         }
       }
@@ -525,7 +577,18 @@ export async function connectWithCredentials(
       { contractId, credentialId }
     );
   }
-  const liveRule = await deps.readContextRule(contractId, contextRuleId);
+  let liveRule: ContextRule;
+  try {
+    liveRule = await deps.readContextRule(contractId, contextRuleId);
+  } catch (error) {
+    if (decodeContractError(error)?.contractCode === 3000) {
+      throw new WalletOwnershipError(
+        `Context rule ${contextRuleId} no longer exists on wallet ${contractId}`,
+        { contractId, credentialId, contextRuleId, reason: "context_rule_not_found" }
+      );
+    }
+    throw error;
+  }
   const liveLedger = (await deps.rpc.getLatestLedger()).sequence;
   if (
     liveRule.valid_until !== undefined &&
@@ -552,7 +615,10 @@ export async function connectWithCredentials(
     );
   }
 
-  if (!locallyApproved || requireFreshProof) {
+  // Always verify any supplied proof (closing the no-ID prompt/fresh skip on
+  // locally approved credentials) as well as requiring proof when unapproved
+  // or `fresh: true`.
+  if (!locallyApproved || requireFreshProof || proof !== undefined) {
     const ownershipProof =
       proof ??
       (allowAuthentication
@@ -580,27 +646,54 @@ export async function connectWithCredentials(
     }
   }
 
-  const verifiedCredential: StoredCredential = {
-    ...(credential ?? {
-      credentialId,
-      createdAt: Date.now(),
-      isPrimary: true,
-    }),
-    credentialId,
-    publicKey,
-    contractId,
-    deploymentStatus: "deployed",
-    deploymentError: undefined,
-    birthWasmHash: birth.birth.birthWasmHash,
-    creationTransactionHash: birth.birth.creationTransactionHash,
-    creationLedger: birth.birth.creationLedger,
-    birthConstructorArgsHash: birth.birth.constructorArgsHash,
-  };
+  const verifiedCredential: StoredCredential =
+    credential !== null &&
+    (credential.contractId === contractId || credential.contractId === "")
+      ? {
+          ...credential,
+          credentialId,
+          publicKey,
+          contractId,
+          ...(credential.contractId === ""
+            ? {
+                isPrimary: true,
+                contextRuleId: undefined,
+                associationVerified: undefined,
+              }
+            : {}),
+          deploymentStatus: "deployed",
+          deploymentError: undefined,
+          birthWasmHash: birth.birth.birthWasmHash,
+          creationTransactionHash: birth.birth.creationTransactionHash,
+          creationLedger: birth.birth.creationLedger,
+          birthConstructorArgsHash: birth.birth.constructorArgsHash,
+        }
+      : {
+          credentialId,
+          publicKey,
+          contractId,
+          createdAt: credential?.createdAt ?? Date.now(),
+          ...(credential?.nickname !== undefined
+            ? { nickname: credential.nickname }
+            : {}),
+          ...(credential?.transports !== undefined
+            ? { transports: [...credential.transports] }
+            : {}),
+          ...(credential?.deviceType !== undefined
+            ? { deviceType: credential.deviceType }
+            : {}),
+          ...(credential?.backedUp !== undefined
+            ? { backedUp: credential.backedUp }
+            : {}),
+          isPrimary: true,
+          deploymentStatus: "deployed",
+          deploymentError: undefined,
+          birthWasmHash: birth.birth.birthWasmHash,
+          creationTransactionHash: birth.birth.creationTransactionHash,
+          creationLedger: birth.birth.creationLedger,
+          birthConstructorArgsHash: birth.birth.constructorArgsHash,
+        };
   await deps.storage.save(verifiedCredential);
-
-  deps.setConnectedState(contractId, credentialId);
-
-  deps.events.emit("walletConnected", { contractId, credentialId });
 
   const now = Date.now();
   await deps.storage.saveSession({
@@ -609,6 +702,10 @@ export async function connectWithCredentials(
     connectedAt: now,
     expiresAt: now + deps.sessionExpiryMs,
   });
+
+  deps.setConnectedState(contractId, credentialId);
+
+  deps.events.emit("walletConnected", { contractId, credentialId });
 
   return {
     credentialId,

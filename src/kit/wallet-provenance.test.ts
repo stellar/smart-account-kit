@@ -355,5 +355,45 @@ describe("verifyFreshAssertion", () => {
         allowedOrigins: undefined,
       })
     ).resolves.toMatchObject({ ok: false, reason: "origin" });
+
+    // Accepts padded base64url and standard base64 rawId encoding the exact same
+    // bytes, while rejecting mismatched bytes, invalid encodings, and JSON "null"
+    // clientDataJSON (no uncaught TypeError).
+    const paddedBase64Url =
+      CREDENTIAL_ID + "=".repeat((4 - (CREDENTIAL_ID.length % 4)) % 4);
+    const standardBase64 = Buffer.from(CREDENTIAL_BYTES).toString("base64");
+    await expect(
+      verifyFreshAssertion({ ...response, rawId: paddedBase64Url }, policy)
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      verifyFreshAssertion({ ...response, rawId: standardBase64 }, policy)
+    ).resolves.toEqual({ ok: true });
+
+    await expect(
+      verifyFreshAssertion(
+        { ...response, rawId: base64url.encode(Buffer.from("different")) },
+        policy
+      )
+    ).resolves.toMatchObject({ ok: false, reason: "key_id" });
+
+    await expect(
+      verifyFreshAssertion(
+        { ...response, rawId: `${CREDENTIAL_ID}!!!` },
+        policy
+      )
+    ).resolves.toMatchObject({ ok: false, reason: "key_id" });
+
+    await expect(
+      verifyFreshAssertion(
+        {
+          ...response,
+          response: {
+            ...response.response,
+            clientDataJSON: base64url.encode(Buffer.from("null", "utf8")),
+          },
+        },
+        policy
+      )
+    ).resolves.toMatchObject({ ok: false, reason: "client_data" });
   });
 });
