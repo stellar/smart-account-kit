@@ -614,6 +614,31 @@ describe("decodeBatchInstanceEntries and discoverFactoryCandidates", () => {
     expect(() =>
       decodeBatchInstanceEntries({ latestLedger: 0, entries: [] } as never, expected)
     ).toThrow(SmartAccountError);
+
+    // Non-array entries and throwing foreign XDR serializer
+    expect(() =>
+      decodeBatchInstanceEntries({ latestLedger: 100, entries: {} } as never, expected)
+    ).toThrow(SmartAccountError);
+    expect(() =>
+      decodeBatchInstanceEntries(
+        {
+          latestLedger: 100,
+          entries: [
+            {
+              key: {
+                toXdr() {
+                  throw new Error("boom");
+                },
+              },
+              val: {},
+              liveUntilLedgerSeq: 200,
+              lastModifiedLedgerSeq: 100,
+            },
+          ],
+        } as never,
+        expected
+      )
+    ).toThrow(SmartAccountError);
   });
 
   it("narrows probes locally when targetContractId is supplied so an unrelated broken factory cannot veto", async () => {

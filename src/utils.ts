@@ -209,8 +209,12 @@ export function decodeCanonicalBase64Url(
   input: unknown,
   options?: { minBytes?: number; maxBytes?: number }
 ): Uint8Array | undefined {
-  if (typeof input !== "string" || input.length === 0) {
+  if (typeof input !== "string") {
     return undefined;
+  }
+  const minBytes = options?.minBytes ?? 0;
+  if (input.length === 0) {
+    return minBytes === 0 ? new Uint8Array(0) : undefined;
   }
   if (options?.maxBytes !== undefined) {
     const maxEncodedLen = Math.ceil((options.maxBytes * 4) / 3);
@@ -222,7 +226,6 @@ export function decodeCanonicalBase64Url(
   if (!decoded) {
     return undefined;
   }
-  const minBytes = options?.minBytes ?? 0;
   if (decoded.length < minBytes) {
     return undefined;
   }

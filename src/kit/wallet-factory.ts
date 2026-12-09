@@ -352,11 +352,15 @@ export function serializeXdrBase64(value: unknown): string | undefined {
     toXDR?: (format?: "base64") => unknown;
   };
   let out: unknown;
-  if (typeof candidate.toXdr === "function") {
-    out = candidate.toXdr("base64");
-  } else if (typeof candidate.toXDR === "function") {
-    out = candidate.toXDR("base64");
-  } else {
+  try {
+    if (typeof candidate.toXdr === "function") {
+      out = candidate.toXdr("base64");
+    } else if (typeof candidate.toXDR === "function") {
+      out = candidate.toXDR("base64");
+    } else {
+      return undefined;
+    }
+  } catch {
     return undefined;
   }
   if (typeof out === "string") return out;
@@ -376,6 +380,10 @@ export function decodeBatchInstanceEntries(
   const latestLedger = response?.latestLedger;
   if (!Number.isSafeInteger(latestLedger) || latestLedger < 1) {
     throw malformedRpcResponse("invalid latestLedger", { latestLedger });
+  }
+
+  if (response.entries !== undefined && !Array.isArray(response.entries)) {
+    throw malformedRpcResponse("entries is not an array");
   }
 
   const entries = new Map<string, DecodedInstanceEntry>();
@@ -452,7 +460,14 @@ export function decodeBatchInstanceEntries(
         contractId: expectedContractId,
       });
     }
-    const actualContractId = Address.fromScAddress(data.contract).toString();
+    let actualContractId: string;
+    try {
+      actualContractId = Address.fromScAddress(data.contract).toString();
+    } catch {
+      throw malformedRpcResponse("invalid contract address in contractData entry", {
+        contractId: expectedContractId,
+      });
+    }
     if (actualContractId !== expectedContractId) {
       throw malformedRpcResponse(
         `contract instance payload belongs to ${actualContractId} instead of ${expectedContractId}`,

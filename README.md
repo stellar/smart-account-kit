@@ -604,6 +604,7 @@ const available = kit.externalSigners.canSignFor('GABC...');
 Ed25519 keys authenticate as `External(ed25519Verifier, publicKey)` signers that sign the auth digest directly. Configure the verifier once, register a local keypair, add it to a rule, then sign through `kit.multiSigners`.
 
 ```typescript
+import { xdr } from '@stellar/stellar-sdk';
 import { createEd25519Signer } from 'smart-account-kit';
 
 const kit = new SmartAccountKit({
