@@ -5,7 +5,7 @@
  * deployment, and synchronization with on-chain state.
  */
 
-import base64url from "../base64url.js";
+import { base64UrlDecode, toCompatBuffer } from "../bytes.js";
 import { xdr } from "@stellar/stellar-sdk";
 import type { contract, rpc } from "@stellar/stellar-sdk";
 import type { AuthenticatorTransportFuture } from "@simplewebauthn/browser";
@@ -46,7 +46,7 @@ export interface CredentialManagerDeps {
    * `config.defaultPolicies` are used (wired in the dependency closure).
    */
   buildDeployTransaction: (
-    credentialIdBuffer: Buffer,
+    credentialIdBuffer: Uint8Array,
     publicKey: Uint8Array,
     policies?: PolicyConfig[]
   ) => Promise<DeployTransaction>;
@@ -55,7 +55,7 @@ export interface CredentialManagerDeps {
   /** Submit deployment transaction */
   submitDeploymentTx: (tx: DeployTransaction, credentialId: string, options?: SubmissionOptions) => Promise<TransactionResult>;
   /** Derive contract address from credential ID */
-  deriveContractAddress: (credentialIdBuffer: Buffer) => string;
+  deriveContractAddress: (credentialIdBuffer: Uint8Array) => string;
   /** Test seam for extracting the exact deployment descriptor. */
   describeDeploymentBirth?: typeof describeDeploymentBirth;
 }
@@ -178,11 +178,11 @@ export class CredentialManager {
       throw new Error(`Credential ${credentialId} not found in storage`);
     }
 
-    const credentialIdBuffer = base64url.toBuffer(credentialId);
-    const contractId = this.deps.deriveContractAddress(credentialIdBuffer);
+    const credentialIdBytes = toCompatBuffer(base64UrlDecode(credentialId));
+    const contractId = this.deps.deriveContractAddress(credentialIdBytes);
 
     const deployTx = await this.deps.buildDeployTransaction(
-      credentialIdBuffer,
+      credentialIdBytes,
       credential.publicKey,
       options?.policies
     );
@@ -228,7 +228,7 @@ export class CredentialManager {
 
     try {
       const derivedContractId = this.deps.deriveContractAddress(
-        base64url.toBuffer(credentialId)
+        toCompatBuffer(base64UrlDecode(credentialId))
       );
       await this.deps.rpc.getContractData(
         credential.contractId || derivedContractId,

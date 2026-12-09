@@ -5,7 +5,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
 import { rpc, xdr } from "@stellar/stellar-sdk";
-import base64url from "../base64url.js";
+import { base64UrlDecode, base64UrlEncode, toCompatBuffer } from "../bytes.js";
 import type { StorageAdapter } from "../types.js";
 import type {
   Client as SmartAccountClient,
@@ -81,7 +81,7 @@ export async function createPasskey(
       name: appName || deps.rpName,
     },
     user: {
-      id: base64url(`${userName}:${now.getTime()}:${Math.random()}`),
+      id: base64UrlEncode(`${userName}:${now.getTime()}:${Math.random()}`),
       name: displayName,
       displayName,
     },
@@ -197,12 +197,12 @@ export async function signAuthEntry(
     throw new Error("Existing auth payload uses different context rule IDs");
   }
 
-  const credentialIdBuffer = base64url.toBuffer(credentialId);
+  const credentialIdBytes = base64UrlDecode(credentialId);
   const [signer, authDigestScheme] = await Promise.all([
     options?.signer ?? findWebAuthnSignerInRules(
       wallet,
       contextRuleIds,
-      credentialIdBuffer,
+      credentialIdBytes,
       {
         rpc: deps.rpc,
         contractId,
@@ -222,7 +222,7 @@ export async function signAuthEntry(
 
   const authResponse = await deps.webAuthn.startAuthentication({
     optionsJSON: {
-      challenge: base64url(authDigest),
+      challenge: base64UrlEncode(authDigest),
       rpId: deps.rpId,
       userVerification: "required",
       timeout: WEBAUTHN_TIMEOUT_MS,
@@ -230,13 +230,13 @@ export async function signAuthEntry(
     },
   });
 
-  const rawSignature = base64url.toBuffer(authResponse.response.signature);
+  const rawSignature = base64UrlDecode(authResponse.response.signature);
   const compactedSignature = compactSignature(rawSignature);
 
   const webAuthnSigData: WebAuthnSigData = {
-    authenticator_data: base64url.toBuffer(authResponse.response.authenticatorData),
-    client_data: base64url.toBuffer(authResponse.response.clientDataJSON),
-    signature: Buffer.from(compactedSignature),
+    authenticator_data: toCompatBuffer(base64UrlDecode(authResponse.response.authenticatorData)),
+    client_data: toCompatBuffer(base64UrlDecode(authResponse.response.clientDataJSON)),
+    signature: toCompatBuffer(compactedSignature),
   };
 
   authPayload.context_rule_ids = contextRuleIds;

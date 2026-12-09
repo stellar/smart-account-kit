@@ -11,6 +11,7 @@ import type { SubmissionOptions, TransactionResult } from "../types.js";
 import type { RelayerClient } from "../relayer.js";
 import type { StorageAdapter } from "../types.js";
 import { buildKeyData } from "../utils.js";
+import { bytesEqual } from "../bytes.js";
 import type { Signer as ContractSigner } from "smart-account-kit-bindings";
 import { Client as SmartAccountClient } from "smart-account-kit-bindings";
 import type { Keypair } from "@stellar/stellar-sdk";
@@ -136,12 +137,12 @@ export async function confirmSubmittedDeployment(
   }
   const transaction =
     parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
-  const expected = Buffer.from(deploymentCreateArgs(deployment).toXdr());
+  const expected = deploymentCreateArgs(deployment).toXdr();
   const matchingCreates = transaction.operations.filter(
     (operation) =>
       operation.type === "invokeHostFunction" &&
       operation.func.type === "hostFunctionTypeCreateContractV2" &&
-      Buffer.from(operation.func.createContractV2.toXdr()).equals(expected)
+      bytesEqual(operation.func.createContractV2.toXdr(), expected)
   );
   if (matchingCreates.length !== 1) {
     throw new SubmissionError(
@@ -424,7 +425,7 @@ export async function buildDeployTransaction(
     usingSharedDeployer: boolean;
     timeoutInSeconds: number;
   },
-  credentialId: Buffer,
+  credentialId: Uint8Array,
   publicKey: Uint8Array,
   policies?: PolicyConfig[]
 ): Promise<DeployTransaction> {
@@ -499,10 +500,10 @@ export async function buildDeployTransaction(
   if (
     !authorizedCreate ||
     !operationCreate ||
-    !Buffer.from(authorizedCreate.toXdr()).equals(Buffer.from(operationCreate.toXdr())) ||
+    !bytesEqual(authorizedCreate.toXdr(), operationCreate.toXdr()) ||
     !fromAddress ||
     Address.fromScAddress(fromAddress.address).toString() !== deployerPublicKey ||
-    !Buffer.from(fromAddress.salt.toBytes()).equals(Buffer.from(salt)) ||
+    !bytesEqual(fromAddress.salt.toBytes(), salt) ||
     // The deployer signs the whole tree, so anything hanging off the root would
     // be authorized too. A deployment needs no sub-invocations; refuse any.
     discoveredAuth[0].rootInvocation.subInvocations.length !== 0

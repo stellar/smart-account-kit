@@ -12,7 +12,12 @@ import {
 import type { Horizon } from "@stellar/stellar-sdk";
 import { Api, type Server } from "@stellar/stellar-sdk/rpc";
 import type { Signer as ContractSigner } from "smart-account-kit-bindings";
-import base64url from "../base64url.js";
+import {
+  base64UrlDecode,
+  bytesToUtf8Strict,
+  concatBytes,
+  utf8ToBytes,
+} from "../bytes.js";
 import type { PolicyConfig } from "../types.js";
 import type { WalletCandidate } from "../indexer.js";
 import { compactSignature, normalizeHashHex } from "../utils.js";
@@ -85,7 +90,7 @@ export function contractIdFromCreateV2(
 
   const hashPreimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
-      networkId: hash(Buffer.from(networkPassphrase)),
+      networkId: hash(utf8ToBytes(networkPassphrase)),
       contractIdPreimage: preimage,
     })
   );
@@ -433,9 +438,13 @@ export function rawIdMatchesId(rawId: unknown, id: string): boolean {
   }
   const normalize = (s: string) =>
     s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const rawBytes = base64url.toBuffer(normalize(rawId));
-  const idBytes = base64url.toBuffer(normalize(id));
-  return rawBytes.length > 0 && rawBytes.equals(idBytes);
+  try {
+    const rawBytes = base64UrlDecode(normalize(rawId));
+    const idBytes = base64UrlDecode(normalize(id));
+    return rawBytes.length > 0 && bytesEqual(rawBytes, idBytes);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -476,10 +485,10 @@ export function verifyAssertionClaims(
   }
 
   let parsedClientData: unknown;
-  let clientDataJSON: Buffer;
+  let clientDataJSON: Uint8Array;
   try {
-    clientDataJSON = base64url.toBuffer(encodedClientData);
-    parsedClientData = JSON.parse(clientDataJSON.toString("utf8"));
+    clientDataJSON = base64UrlDecode(encodedClientData);
+    parsedClientData = JSON.parse(bytesToUtf8Strict(clientDataJSON));
   } catch {
     return assertionFail("client_data", "clientDataJSON is not valid JSON");
   }
@@ -519,11 +528,16 @@ export function verifyAssertionClaims(
   ) {
     return assertionFail("authenticator_data", "authenticatorData is missing or exceeds size limit");
   }
-  const authenticatorData = base64url.toBuffer(encodedAuthData);
+  let authenticatorData: Uint8Array;
+  try {
+    authenticatorData = base64UrlDecode(encodedAuthData);
+  } catch {
+    return assertionFail("authenticator_data", "authenticatorData is not valid base64url");
+  }
   if (authenticatorData.length < AUTHENTICATOR_DATA_MIN_SIZE) {
     return assertionFail("authenticator_data", "authenticatorData is too short");
   }
-  if (!bytesEqual(authenticatorData.subarray(0, 32), hash(Buffer.from(policy.rpId)))) {
+  if (!bytesEqual(authenticatorData.subarray(0, 32), hash(utf8ToBytes(policy.rpId)))) {
     return assertionFail("rp_id", "authenticatorData has the wrong rpId hash");
   }
   const flags = authenticatorData[32]!;
@@ -548,7 +562,7 @@ export function verifyAssertionClaims(
 
   let signature: Uint8Array;
   try {
-    signature = compactSignature(base64url.toBuffer(encodedSignature));
+    signature = compactSignature(base64UrlDecode(encodedSignature));
   } catch {
     return assertionFail("signature", "the DER signature is malformed");
   }
@@ -556,10 +570,8 @@ export function verifyAssertionClaims(
     return assertionFail("signature", "the compact signature is not 64 bytes");
   }
 
-  const signedBytes = new Uint8Array(
-    Buffer.concat([authenticatorData, hash(clientDataJSON)])
-  );
-  const digest = new Uint8Array(hash(Buffer.from(signedBytes)));
+  const signedBytes = concatBytes(authenticatorData, hash(clientDataJSON));
+  const digest = new Uint8Array(hash(signedBytes));
 
   return {
     ok: true,
@@ -661,9 +673,12 @@ export function signerMatchesCredential(
   if (signer.tag !== "External" || signer.values[0] !== verifierAddress) {
     return false;
   }
-  const expected = Buffer.concat([
-    Buffer.from(publicKey),
-    base64url.toBuffer(credentialId),
-  ]);
+  let credentialBytes: Uint8Array;
+  try {
+    credentialBytes = base64UrlDecode(credentialId);
+  } catch {
+    return false;
+  }
+  const expected = concatBytes(publicKey, credentialBytes);
   return bytesEqual(signer.values[1], expected);
 }

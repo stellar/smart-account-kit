@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import base64url from "base64url";
+import { base64UrlEncode } from "./bytes.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import {
   compactSignature,
@@ -49,7 +49,7 @@ describe("utils.extractPublicKeyFromAttestation", () => {
     await expect(
       extractPublicKeyFromAttestation({
         clientDataJSON: "",
-        attestationObject: base64url.encode(Buffer.alloc(200, 7)),
+        attestationObject: base64UrlEncode(Buffer.alloc(200, 7)),
       })
     ).rejects.toThrow("did not provide a public key");
   });
@@ -71,7 +71,7 @@ describe("utils.extractPublicKeyFromAttestation", () => {
     const extracted = await extractPublicKeyFromAttestation({
       clientDataJSON: "",
       attestationObject: "",
-      publicKey: base64url.encode(spki),
+      publicKey: base64UrlEncode(spki),
     });
 
     expect(Buffer.from(extracted)).toEqual(raw);
@@ -84,7 +84,7 @@ describe("utils.extractPublicKeyFromAttestation", () => {
       extractPublicKeyFromAttestation({
         clientDataJSON: "",
         attestationObject: "",
-        publicKey: base64url.encode(Buffer.alloc(80, 7)),
+        publicKey: base64UrlEncode(Buffer.alloc(80, 7)),
       })
     ).rejects.toThrow("Could not extract a valid P-256 public key");
   });
@@ -97,7 +97,7 @@ describe("utils.extractPublicKeyFromAttestation", () => {
       extractPublicKeyFromAttestation({
         clientDataJSON: "",
         attestationObject: "",
-        publicKey: base64url.encode(invalidPoint),
+        publicKey: base64UrlEncode(invalidPoint),
       })
     ).rejects.toThrow("valid P-256 curve point");
   });

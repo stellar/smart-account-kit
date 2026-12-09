@@ -1,4 +1,4 @@
-import base64url from "../base64url.js";
+import { base64UrlDecode, bytesToHex } from "../bytes.js";
 import type {
   IndexerClient,
   IndexedContractSummary,
@@ -50,8 +50,8 @@ function normalizeCredentialIdToHex(credentialId: string): string {
   }
 
   try {
-    const bytes = base64url.toBuffer(credentialId);
-    return bytes.toString("hex");
+    const bytes = base64UrlDecode(credentialId);
+    return bytesToHex(bytes);
   } catch {
     return credentialId.toLowerCase();
   }

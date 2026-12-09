@@ -9,7 +9,6 @@
  * 5. Let the user choose one candidate to inspect
  */
 
-import "./polyfill";
 import { rpc, xdr, Address } from "@stellar/stellar-sdk";
 import {
   MemoryStorage,

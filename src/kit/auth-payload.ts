@@ -14,6 +14,13 @@ import type { WebAuthnSigData } from "../contract-types.js";
 import { SmartAccountErrorCode, ValidationError } from "../errors.js";
 import { validateSigner } from "../validation.js";
 import { assertUpgradeTarget, type UpgradeTargetPolicy } from "./auth-digest-scheme.js";
+import {
+  bytesEqual,
+  compareBytes,
+  concatBytes,
+  toCompatBuffer,
+  utf8ToBytes,
+} from "../bytes.js";
 
 /** Smart-account functions that can change authority or execute wallet actions. */
 export const WALLET_MUTATION_FUNCTIONS = new Set([
@@ -135,7 +142,7 @@ export function assertWalletMutationIntent(
   }
   const rootArgs = rootFn.contractFn;
   const transactionArgs = adminHostFunction.invokeContract;
-  if (!Buffer.from(rootArgs.toXdr()).equals(Buffer.from(transactionArgs.toXdr()))) {
+  if (!bytesEqual(rootArgs.toXdr(), transactionArgs.toXdr())) {
     fail("The admin authorization root does not match the transaction host function.");
   }
   assertAddedSignersValid(rootArgs, contractId);
@@ -147,7 +154,7 @@ export function assertWalletMutationIntent(
     if (!upgradeTargetPolicy) {
       return fail("The admin signing path requires an upgrade target policy.");
     }
-    assertUpgradeTarget(upgradeTargetPolicy, Buffer.from(target.bytes.toBytes()));
+    assertUpgradeTarget(upgradeTargetPolicy, target.bytes.toBytes());
     const operator = rootArgs.args[1];
     if (
       !operator ||
@@ -183,7 +190,7 @@ export function buildSignaturePayload(
   entry: xdr.SorobanAuthorizationEntry,
   expiration: number
 ): Buffer {
-  return Buffer.from(
+  return toCompatBuffer(
     hash(buildSignaturePreimage(networkPassphrase, entry, expiration).toXdr())
   );
 }
@@ -310,14 +317,14 @@ export function createAddressCredentials(
 
 /** The `legacy-concat` digest: `sha256(signature_payload ++ scvVec(ids).toXdr())`. */
 export function buildLegacyAuthDigest(
-  signaturePayload: Buffer,
+  signaturePayload: Uint8Array,
   contextRuleIds: number[]
 ): Buffer {
   const ruleIdsXdr = xdr.ScVal.scvVec(
     contextRuleIds.map((contextRuleId) => xdr.ScVal.scvU32(contextRuleId))
   ).toXdr();
 
-  return Buffer.from(hash(Buffer.concat([signaturePayload, ruleIdsXdr])));
+  return toCompatBuffer(hash(concatBytes(signaturePayload, ruleIdsXdr)));
 }
 
 /**
@@ -326,7 +333,7 @@ export function buildLegacyAuthDigest(
  */
 export function buildAuthDigestPreimage(
   account: string,
-  signaturePayload: Buffer,
+  signaturePayload: Uint8Array,
   contextRuleIds: number[]
 ): xdr.ScVal {
   if (signaturePayload.length !== 32) {
@@ -355,11 +362,11 @@ export function buildAuthDigestPreimage(
 
 /** The `preimage-v1` digest: `sha256(preimage.toXdr())`. */
 export function buildPreimageAuthDigest(preimage: xdr.ScVal): Buffer {
-  return Buffer.from(hash(preimage.toXdr()));
+  return toCompatBuffer(hash(preimage.toXdr()));
 }
 
 export function buildWebAuthnSignatureBytes(sigData: WebAuthnSigData): Buffer {
-  return Buffer.from(
+  return toCompatBuffer(
     xdr.ScVal.scvMap([
       new xdr.ScMapEntry({
         key: xdr.ScVal.scvSymbol("authenticator_data"),
@@ -385,11 +392,11 @@ export function buildAddressSignatureScVal(
     xdr.ScVal.scvMap([
       new xdr.ScMapEntry({
         key: xdr.ScVal.scvSymbol("public_key"),
-        val: xdr.ScVal.scvBytes(Buffer.from(publicKeyBytes)),
+        val: xdr.ScVal.scvBytes(publicKeyBytes),
       }),
       new xdr.ScMapEntry({
         key: xdr.ScVal.scvSymbol("signature"),
-        val: xdr.ScVal.scvBytes(Buffer.from(signatureBytes)),
+        val: xdr.ScVal.scvBytes(signatureBytes),
       }),
     ]),
   ]);
@@ -447,7 +454,7 @@ export function readAuthPayload(signature: xdr.ScVal): AuthPayload {
           throw new Error("AuthPayload.signers contains a non-bytes signature value");
         }
 
-        payload.signers.set(signer, Buffer.from(signerValue.bytes.toBytes()));
+        payload.signers.set(signer, toCompatBuffer(signerValue.bytes.toBytes()));
       }
     }
   }
@@ -503,34 +510,28 @@ export function compareScVal(a: xdr.ScVal, b: xdr.ScVal): number {
     return am.length - bm.length;
   }
   if (a.type === "scvSymbol" && b.type === "scvSymbol") {
-    return Buffer.compare(
-      Buffer.from(a.sym.toString(), "utf8"),
-      Buffer.from(b.sym.toString(), "utf8")
+    return compareBytes(
+      utf8ToBytes(a.sym.toString()),
+      utf8ToBytes(b.sym.toString())
     );
   }
   if (a.type === "scvString" && b.type === "scvString") {
-    return Buffer.compare(
-      Buffer.from(a.str.toString(), "utf8"),
-      Buffer.from(b.str.toString(), "utf8")
+    return compareBytes(
+      utf8ToBytes(a.str.toString()),
+      utf8ToBytes(b.str.toString())
     );
   }
   if (a.type === "scvBytes" && b.type === "scvBytes") {
-    return Buffer.compare(
-      Buffer.from(a.bytes.toBytes()),
-      Buffer.from(b.bytes.toBytes())
-    );
+    return compareBytes(a.bytes.toBytes(), b.bytes.toBytes());
   }
   if (a.type === "scvAddress" && b.type === "scvAddress") {
     // ScAddress is a type discriminant plus a fixed-width key, so a byte
     // comparison of the encoding matches the host's (type, key) ordering.
-    return Buffer.compare(
-      Buffer.from(a.address.toXdr()),
-      Buffer.from(b.address.toXdr())
-    );
+    return compareBytes(a.address.toXdr(), b.address.toXdr());
   }
   // Same-type scalar (or any unhandled shape): its XDR encoding is
   // fixed-width for a given type, so a byte comparison is order-equivalent.
-  return Buffer.compare(Buffer.from(a.toXdr()), Buffer.from(b.toXdr()));
+  return compareBytes(a.toXdr(), b.toXdr());
 }
 
 export function writeAuthPayload(payload: AuthPayload): xdr.ScVal {
@@ -563,7 +564,7 @@ export function writeAuthPayload(payload: AuthPayload): xdr.ScVal {
 export function upsertAuthPayloadSigner(
   payload: AuthPayload,
   signer: ContractSigner,
-  signatureBytes: Buffer
+  signatureBytes: Uint8Array
 ): void {
   for (const existingSigner of payload.signers.keys()) {
     if (signersEqual(existingSigner, signer)) {
@@ -660,7 +661,7 @@ export function parseSignerScVal(value: xdr.ScVal): ContractSigner {
       tag: "External",
       values: [
         scAddressToString(items[1].address, "External signer verifier address"),
-        Buffer.from(items[2].bytes.toBytes()),
+        toCompatBuffer(items[2].bytes.toBytes()),
       ],
     };
   }
