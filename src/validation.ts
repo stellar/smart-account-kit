@@ -18,11 +18,7 @@ import {
 } from "./constants.js";
 import { SmartAccountErrorCode, ValidationError } from "./errors.js";
 import { isDefaultDeployer } from "./utils.js";
-
-/** UTF-8 byte length of a string. */
-function utf8ByteLength(value: string): number {
-  return Buffer.byteLength(value, "utf8");
-}
+import { utf8ByteLength } from "./bytes.js";
 
 /**
  * Validate a context rule name against the contract's `MAX_NAME_SIZE` (20 UTF-8
@@ -105,8 +101,7 @@ export function validateSigner(signer: ContractSigner, account?: string): void {
     }
   }
   if (signer.tag === "External") {
-    const keyData = signer.values[1];
-    validateExternalKeySize(Buffer.from(keyData as Uint8Array | Buffer));
+    validateExternalKeySize(signer.values[1]);
   }
 }
 

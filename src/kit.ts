@@ -53,6 +53,7 @@ import type {
 } from "smart-account-kit-bindings";
 
 // Constants
+import { utf8ToBytes } from "./bytes.js";
 import {
   DEFAULT_DEPLOYER_SEED,
   DEFAULT_SESSION_EXPIRY_MS,
@@ -539,7 +540,7 @@ export class SmartAccountKit {
     // The default is sign-only: it authorizes the deploy but never pays for it.
     this.deployerKeypair = config.deployerSecret
       ? Keypair.fromSecret(config.deployerSecret)
-      : Keypair.fromRawEd25519Seed(hash(Buffer.from(DEFAULT_DEPLOYER_SEED)));
+      : Keypair.fromRawEd25519Seed(hash(utf8ToBytes(DEFAULT_DEPLOYER_SEED)));
 
     // Check the resolved identity instead of the configuration path.
     // Source and fee guards always apply to the shared default deployer.
@@ -1608,7 +1609,7 @@ export class SmartAccountKit {
    * @throws Error if not connected to a wallet
    */
   async upgrade(
-    newWasmHash: string | Buffer
+    newWasmHash: string | Buffer | Uint8Array
   ): Promise<Awaited<ReturnType<SmartAccountClient["upgrade"]>>> {
     const { wallet, contractId } = this.requireWallet();
     const wasmHash = assertUpgradeTarget(
@@ -1835,7 +1836,7 @@ export class SmartAccountKit {
    * Build either a shared-deployer auth payload or a custom-deployer transaction.
    */
   private async buildDeployTransaction(
-    credentialId: Buffer,
+    credentialId: Uint8Array,
     publicKey: Uint8Array,
     policies?: PolicyConfig[]
   ) {

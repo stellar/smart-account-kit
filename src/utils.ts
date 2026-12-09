@@ -9,7 +9,15 @@
 import { StrKey, hash, xdr, Address, Keypair } from "@stellar/stellar-sdk";
 import type { rpc } from "@stellar/stellar-sdk";
 import type { RegistrationResponseJSON } from "@simplewebauthn/browser";
-import base64url from "./base64url.js";
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  bytesToHex,
+  concatBytes,
+  hexToBytes,
+  toCompatBuffer,
+  utf8ToBytes,
+} from "./bytes.js";
 
 import {
   SECP256R1_PUBLIC_KEY_SIZE,
@@ -176,14 +184,14 @@ export function stroopsToXlm(stroops: bigint | number): number {
  */
 export function buildKeyData(
   publicKey: Uint8Array,
-  credentialId: string | Buffer
+  credentialId: string | Buffer | Uint8Array
 ): Buffer {
-  const credentialIdBuffer =
+  const credentialIdBytes =
     typeof credentialId === "string"
-      ? base64url.toBuffer(credentialId)
+      ? base64UrlDecode(credentialId)
       : credentialId;
 
-  return Buffer.concat([Buffer.from(publicKey), credentialIdBuffer]);
+  return toCompatBuffer(concatBytes(publicKey, credentialIdBytes));
 }
 
 // ============================================================================
@@ -202,13 +210,13 @@ export function buildKeyData(
  * @returns The derived contract address (C...)
  */
 export function deriveContractAddress(
-  credentialId: Buffer,
+  credentialId: Uint8Array,
   deployerPublicKey: string,
   networkPassphrase: string
 ): string {
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
-      networkId: hash(Buffer.from(networkPassphrase)),
+      networkId: hash(utf8ToBytes(networkPassphrase)),
       contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
         new xdr.ContractIdPreimageFromAddress({
           address: Address.fromString(deployerPublicKey).toScAddress(),
@@ -236,7 +244,7 @@ export async function extractPublicKeyFromAttestation(
 ): Promise<Uint8Array> {
   const subtle = globalThis.crypto?.subtle;
 
-  const validateRawKey = async (candidate: Buffer): Promise<Uint8Array> => {
+  const validateRawKey = async (candidate: Uint8Array): Promise<Uint8Array> => {
     if (
       candidate.length !== SECP256R1_PUBLIC_KEY_SIZE ||
       candidate[0] !== UNCOMPRESSED_PUBKEY_PREFIX
@@ -264,7 +272,7 @@ export async function extractPublicKeyFromAttestation(
     throw new Error("WebAuthn registration did not provide a public key");
   }
 
-  const encodedPublicKey = base64url.toBuffer(response.publicKey);
+  const encodedPublicKey = base64UrlDecode(response.publicKey);
   if (
     encodedPublicKey.length === SECP256R1_PUBLIC_KEY_SIZE &&
     encodedPublicKey[0] === UNCOMPRESSED_PUBKEY_PREFIX
@@ -285,7 +293,7 @@ export async function extractPublicKeyFromAttestation(
       []
     );
     const rawKey = await subtle.exportKey("raw", imported);
-    return validateRawKey(Buffer.from(new Uint8Array(rawKey)));
+    return validateRawKey(new Uint8Array(rawKey));
   } catch {
     throw new Error("Could not extract a valid P-256 public key from WebAuthn registration");
   }
@@ -303,7 +311,7 @@ export async function extractPublicKeyFromAttestation(
  * @param derSignature - The DER-encoded signature
  * @returns 64-byte compact signature (r || s)
  */
-export function compactSignature(derSignature: Buffer): Uint8Array {
+export function compactSignature(derSignature: Uint8Array): Uint8Array {
   const malformed = (reason: string): ValidationError =>
     new ValidationError(`Malformed DER ECDSA signature: ${reason}`);
   if (derSignature.length < 8) throw malformed("too short");
@@ -333,7 +341,7 @@ export function compactSignature(derSignature: Buffer): Uint8Array {
   }
   const s = derSignature.subarray(sTagOffset + 2);
 
-  const assertMinimalPositiveDerInt = (bytes: Buffer, label: string): void => {
+  const assertMinimalPositiveDerInt = (bytes: Uint8Array, label: string): void => {
     if (bytes[0]! & 0x80) {
       throw malformed(`${label} is negative`);
     }
@@ -345,8 +353,8 @@ export function compactSignature(derSignature: Buffer): Uint8Array {
   assertMinimalPositiveDerInt(s, "s");
 
   // Convert to BigInt for low-S calculation
-  const rBigInt = BigInt("0x" + r.toString("hex"));
-  let sBigInt = BigInt("0x" + s.toString("hex"));
+  const rBigInt = BigInt("0x" + bytesToHex(r));
+  let sBigInt = BigInt("0x" + bytesToHex(s));
 
   // Ensure low-S form (required by Stellar)
   // n is the order of the secp256r1 curve
@@ -365,11 +373,11 @@ export function compactSignature(derSignature: Buffer): Uint8Array {
     sBigInt = n - sBigInt;
   }
 
-  // Convert back to 32-byte buffers (padded)
-  const rPadded = Buffer.from(rBigInt.toString(16).padStart(64, "0"), "hex");
-  const sLowS = Buffer.from(sBigInt.toString(16).padStart(64, "0"), "hex");
+  // Convert back to 32-byte arrays (padded)
+  const rPadded = hexToBytes(rBigInt.toString(16).padStart(64, "0"));
+  const sLowS = hexToBytes(sBigInt.toString(16).padStart(64, "0"));
 
-  return new Uint8Array(Buffer.concat([rPadded, sLowS]));
+  return concatBytes(rPadded, sLowS);
 }
 
 // ============================================================================
@@ -384,5 +392,5 @@ export function compactSignature(derSignature: Buffer): Uint8Array {
 export function generateChallenge(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
-  return base64url.encode(Buffer.from(bytes));
+  return base64UrlEncode(bytes);
 }

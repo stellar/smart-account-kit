@@ -9,7 +9,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import base64url from "../base64url.js";
+import { base64UrlEncode, bytesEqual, bytesToHex, toCompatBuffer } from "../bytes.js";
 import type {
   ContextRule,
   ContextRuleType,
@@ -71,7 +71,7 @@ export function contextRuleTypeKey(contextType: ContextRuleType): string {
     case "CallContract":
       return `CallContract:${contextType.values[0]}`;
     case "CreateContract":
-      return `CreateContract:${Buffer.from(contextType.values[0]).toString("hex")}`;
+      return `CreateContract:${bytesToHex(contextType.values[0])}`;
     case "CreateContractExternalRef":
       // A strkey never contains ":", so the owner prefix keeps the key unambiguous.
       return `CreateContractExternalRef:${contextType.values[0]}:${contextType.values[1]}`;
@@ -445,7 +445,7 @@ export async function getFilteredContextRules(
 export async function findWebAuthnSignerInRules(
   wallet: ContextRuleQueryClient,
   contextRuleIds: number[],
-  credentialId: Buffer,
+  credentialId: Uint8Array,
   deps?: ContextRuleReadDeps
 ): Promise<ContractSigner> {
   for (const contextRuleId of contextRuleIds) {
@@ -456,20 +456,20 @@ export async function findWebAuthnSignerInRules(
         continue;
       }
 
-      const keyData = Buffer.from(signer.values[1] as Buffer | Uint8Array);
+      const keyData = signer.values[1];
       if (keyData.length <= credentialId.length) {
         continue;
       }
 
       const suffix = keyData.subarray(keyData.length - credentialId.length);
-      if (suffix.equals(credentialId)) {
+      if (bytesEqual(suffix, credentialId)) {
         return signer;
       }
     }
   }
 
   throw new Error(
-    `No signer found for credential ID ${base64url.encode(Buffer.from(credentialId))} in context rules ${contextRuleIds.join(", ")}`
+    `No signer found for credential ID ${base64UrlEncode(credentialId)} in context rules ${contextRuleIds.join(", ")}`
   );
 }
 
@@ -597,7 +597,7 @@ function extractCreateContractContextType(
     case "contractExecutableWasm":
       return {
         tag: "CreateContract",
-        values: [Buffer.from(executable.wasmHash.toBytes())],
+        values: [toCompatBuffer(executable.wasmHash.toBytes())],
       };
     case "contractExecutableExternalRef": {
       const ref = executable.externalRef;

@@ -1,4 +1,4 @@
-import base64url from "./base64url.js";
+import { base64UrlEncode, bytesEqual, bytesToHex } from "./bytes.js";
 import type { Signer } from "smart-account-kit-bindings";
 import { SECP256R1_PUBLIC_KEY_SIZE } from "./constants.js";
 
@@ -7,13 +7,13 @@ export function getCredentialIdFromSigner(signer: Signer): string | null {
     return null;
   }
 
-  const keyData = Buffer.from(signer.values[1] as Buffer | Uint8Array);
+  const keyData = signer.values[1];
   if (keyData.length <= SECP256R1_PUBLIC_KEY_SIZE) {
     return null;
   }
 
-  const credentialId = keyData.slice(SECP256R1_PUBLIC_KEY_SIZE);
-  return base64url.encode(credentialId);
+  const credentialId = keyData.subarray(SECP256R1_PUBLIC_KEY_SIZE);
+  return base64UrlEncode(credentialId);
 }
 
 export function signersEqual(a: Signer, b: Signer): boolean {
@@ -26,9 +26,7 @@ export function signersEqual(a: Signer, b: Signer): boolean {
   if (a.tag === "External" && b.tag === "External") {
     const aVerifier = a.values[0] as string;
     const bVerifier = b.values[0] as string;
-    const aKey = Buffer.from(a.values[1] as Buffer | Uint8Array);
-    const bKey = Buffer.from(b.values[1] as Buffer | Uint8Array);
-    return aVerifier === bVerifier && aKey.equals(bKey);
+    return aVerifier === bVerifier && bytesEqual(a.values[1], b.values[1]);
   }
 
   return false;
@@ -39,8 +37,7 @@ export function getSignerKey(signer: Signer): string {
     return `delegated:${signer.values[0]}`;
   }
 
-  const keyData = Buffer.from(signer.values[1] as Buffer | Uint8Array);
-  return `external:${signer.values[0]}:${keyData.toString("hex")}`;
+  return `external:${signer.values[0]}:${bytesToHex(signer.values[1])}`;
 }
 
 export function collectUniqueSigners(signers: Signer[]): Signer[] {
