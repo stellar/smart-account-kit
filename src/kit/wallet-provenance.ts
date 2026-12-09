@@ -14,6 +14,7 @@ import { Api, type Server } from "@stellar/stellar-sdk/rpc";
 import type { Signer as ContractSigner } from "smart-account-kit-bindings";
 import {
   base64UrlDecode,
+  bytesEqual,
   bytesToUtf8Strict,
   concatBytes,
   utf8ToBytes,
@@ -67,15 +68,6 @@ export interface WalletBirthVerificationDeps {
 
 function fail(reason: WalletBirthFailure, detail: string): WalletBirthResult {
   return { ok: false, reason, detail };
-}
-
-function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false;
-  let diff = 0;
-  for (let index = 0; index < left.length; index++) {
-    diff |= left[index]! ^ right[index]!;
-  }
-  return diff === 0;
 }
 
 /** Derive the contract address created by one CreateContractV2 operation. */
@@ -438,13 +430,9 @@ export function rawIdMatchesId(rawId: unknown, id: string): boolean {
   }
   const normalize = (s: string) =>
     s.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  try {
-    const rawBytes = base64UrlDecode(normalize(rawId));
-    const idBytes = base64UrlDecode(normalize(id));
-    return rawBytes.length > 0 && bytesEqual(rawBytes, idBytes);
-  } catch {
-    return false;
-  }
+  const rawBytes = base64UrlDecode(normalize(rawId));
+  const idBytes = base64UrlDecode(normalize(id));
+  return rawBytes.length > 0 && bytesEqual(rawBytes, idBytes);
 }
 
 /**
@@ -528,12 +516,7 @@ export function verifyAssertionClaims(
   ) {
     return assertionFail("authenticator_data", "authenticatorData is missing or exceeds size limit");
   }
-  let authenticatorData: Uint8Array;
-  try {
-    authenticatorData = base64UrlDecode(encodedAuthData);
-  } catch {
-    return assertionFail("authenticator_data", "authenticatorData is not valid base64url");
-  }
+  const authenticatorData = base64UrlDecode(encodedAuthData);
   if (authenticatorData.length < AUTHENTICATOR_DATA_MIN_SIZE) {
     return assertionFail("authenticator_data", "authenticatorData is too short");
   }
@@ -673,12 +656,6 @@ export function signerMatchesCredential(
   if (signer.tag !== "External" || signer.values[0] !== verifierAddress) {
     return false;
   }
-  let credentialBytes: Uint8Array;
-  try {
-    credentialBytes = base64UrlDecode(credentialId);
-  } catch {
-    return false;
-  }
-  const expected = concatBytes(publicKey, credentialBytes);
+  const expected = concatBytes(publicKey, base64UrlDecode(credentialId));
   return bytesEqual(signer.values[1], expected);
 }

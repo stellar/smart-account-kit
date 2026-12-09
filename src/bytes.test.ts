@@ -143,5 +143,28 @@ describe("bytes helpers", () => {
       src[0] = 99;
       expect(result[0]).toBe(1);
     });
+
+    it("handles non-zero byteOffset views and large inputs cleanly", () => {
+      const backing = new Uint8Array(12);
+      for (let i = 0; i < backing.length; i += 1) backing[i] = i + 1;
+      const slice = backing.subarray(3, 8); // [4, 5, 6, 7, 8]
+
+      expect(bytesToHex(slice)).toBe("0405060708");
+      expect(base64UrlEncode(slice)).toBe(Buffer.from(slice).toString("base64url"));
+      expect(toCompatBuffer(slice)).toEqual(Buffer.from([4, 5, 6, 7, 8]));
+      expect(bytesEqual(slice, new Uint8Array([4, 5, 6, 7, 8]))).toBe(true);
+      expect(compareBytes(slice, new Uint8Array([4, 5, 6, 7, 9]))).toBe(-1);
+
+      vi.stubGlobal("Buffer", undefined);
+      const copied = toCompatBuffer(slice);
+      expect(Array.from(copied)).toEqual([4, 5, 6, 7, 8]);
+      backing[3] = 0xff;
+      expect(copied[0]).toBe(4);
+
+      const large = new Uint8Array(65_536);
+      for (let i = 0; i < large.length; i += 1) large[i] = i & 0xff;
+      const encoded = base64UrlEncode(large);
+      expect(base64UrlDecode(encoded)).toEqual(large);
+    });
   });
 });

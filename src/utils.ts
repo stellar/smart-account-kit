@@ -272,12 +272,7 @@ export async function extractPublicKeyFromAttestation(
     throw new Error("WebAuthn registration did not provide a public key");
   }
 
-  let encodedPublicKey: Uint8Array;
-  try {
-    encodedPublicKey = base64UrlDecode(response.publicKey);
-  } catch {
-    throw new Error("Could not extract a valid P-256 public key from WebAuthn registration");
-  }
+  const encodedPublicKey = base64UrlDecode(response.publicKey);
   if (
     encodedPublicKey.length === SECP256R1_PUBLIC_KEY_SIZE &&
     encodedPublicKey[0] === UNCOMPRESSED_PUBKEY_PREFIX
