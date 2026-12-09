@@ -26,6 +26,7 @@ import {
   WalletCodeNotAcceptedError,
 } from "../errors.js";
 import { normalizeHashHex, readInstanceWasmHash } from "../utils.js";
+import { bytesToHex, hexToBytes, toCompatBuffer } from "../bytes.js";
 
 export type AuthDigestScheme = "legacy-concat" | "preimage-v1";
 
@@ -87,10 +88,20 @@ export function assertUpgradeTarget(
   policy: UpgradeTargetPolicy,
   newWasmHash: string | Buffer | Uint8Array
 ): Buffer {
-  const wasmHash =
-    typeof newWasmHash === "string"
-      ? Buffer.from(newWasmHash, "hex")
-      : Buffer.from(newWasmHash);
+  let wasmHash: Uint8Array;
+  if (typeof newWasmHash === "string") {
+    try {
+      wasmHash = hexToBytes(newWasmHash);
+    } catch {
+      throw new ValidationError(
+        "newWasmHash must be a 32-byte hex hash",
+        SmartAccountErrorCode.INVALID_INPUT,
+        { field: "newWasmHash" }
+      );
+    }
+  } else {
+    wasmHash = new Uint8Array(newWasmHash);
+  }
   if (wasmHash.length !== 32) {
     throw new ValidationError(
       `newWasmHash must be a 32-byte hash (got ${wasmHash.length} bytes)`,
@@ -98,7 +109,7 @@ export function assertUpgradeTarget(
       { length: wasmHash.length }
     );
   }
-  const targetHash = wasmHash.toString("hex");
+  const targetHash = bytesToHex(wasmHash);
   if (!policy.acceptedWasmHashes.includes(targetHash)) {
     throw new ValidationError(
       `newWasmHash ${targetHash} is not in \`acceptedWasmHashes\`, so the SDK would refuse to connect to the wallet after the upgrade`,
@@ -107,7 +118,7 @@ export function assertUpgradeTarget(
     );
   }
   assertKnownAuthDigestScheme(policy.authDigestSchemes, targetHash, "newWasmHash");
-  return wasmHash;
+  return toCompatBuffer(wasmHash);
 }
 
 export function isAuthDigestScheme(value: unknown): value is AuthDigestScheme {

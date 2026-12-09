@@ -18,6 +18,7 @@ import type {
   SpendingLimitAccountParams,
 } from "./contract-types.js";
 import { buildKeyData } from "./utils.js";
+import { bytesToHex, hexToBytes, toCompatBuffer } from "./bytes.js";
 import { ValidationError, SmartAccountErrorCode } from "./errors.js";
 import { getCredentialIdFromSigner } from "./signer-utils.js";
 
@@ -93,7 +94,7 @@ export function createExternalSigner(
   }
   return {
     tag: "External",
-    values: [verifierAddress, Buffer.from(keyData)],
+    values: [verifierAddress, toCompatBuffer(keyData)],
   };
 }
 
@@ -120,7 +121,7 @@ export function createExternalSigner(
 export function createWebAuthnSigner(
   webauthnVerifierAddress: string,
   publicKey: Uint8Array,
-  credentialId: string | Buffer
+  credentialId: string | Buffer | Uint8Array
 ): Signer {
   const keyData = buildKeyData(publicKey, credentialId);
   return createExternalSigner(webauthnVerifierAddress, keyData);
@@ -225,19 +226,21 @@ export function createCallContractContext(contractAddress: string): ContextRuleT
  * await kit.rules.add(contextType, "Deploy Factory", signers, policies);
  * ```
  */
-export function createCreateContractContext(wasmHash: string | Buffer): ContextRuleType {
-  let hashBuffer: Buffer;
+export function createCreateContractContext(
+  wasmHash: string | Buffer | Uint8Array
+): ContextRuleType {
+  let hashBytes: Uint8Array;
   if (typeof wasmHash === "string") {
     // Remove 0x prefix if present
     const cleanHash = wasmHash.startsWith("0x") ? wasmHash.slice(2) : wasmHash;
-    if (cleanHash.length !== 64) {
+    if (!/^[0-9a-fA-F]{64}$/.test(cleanHash)) {
       throw new ValidationError(
         "WASM hash must be 32 bytes (64 hex characters)",
         SmartAccountErrorCode.INVALID_INPUT,
         { actualLength: cleanHash.length }
       );
     }
-    hashBuffer = Buffer.from(cleanHash, "hex");
+    hashBytes = hexToBytes(cleanHash);
   } else {
     if (wasmHash.length !== 32) {
       throw new ValidationError(
@@ -246,11 +249,11 @@ export function createCreateContractContext(wasmHash: string | Buffer): ContextR
         { actualLength: wasmHash.length }
       );
     }
-    hashBuffer = Buffer.from(wasmHash);
+    hashBytes = wasmHash;
   }
   return {
     tag: "CreateContract",
-    values: [hashBuffer],
+    values: [toCompatBuffer(hashBytes)],
   };
 }
 
@@ -484,7 +487,7 @@ export function describeSignerType(signer: Signer): string {
     return "Stellar Account";
   }
 
-  const keyData = signer.values[1] as Buffer;
+  const keyData = signer.values[1];
   if (getCredentialIdFromSigner(signer)) {
     return "Passkey (WebAuthn)";
   }
@@ -511,11 +514,11 @@ export function formatSignerForDisplay(signer: Signer): { type: string; display:
     };
   }
 
-  const keyData = Buffer.from(signer.values[1] as Buffer | Uint8Array);
+  const keyData = signer.values[1];
   if (keyData.length === 32) {
     return {
       type: "Ed25519",
-      display: `key:${keyData.toString("hex").slice(0, 8)}...`,
+      display: `key:${bytesToHex(keyData).slice(0, 8)}...`,
     };
   }
 
@@ -535,8 +538,8 @@ export function formatContextType(contextType: ContextRuleType): string {
   }
 
   if (contextType.tag === "CreateContract") {
-    const hashBytes = Buffer.from(contextType.values[0] as Buffer | Uint8Array);
-    return `Create Contract: ${hashBytes.toString("hex").slice(0, 8)}...`;
+    const hashBytes = contextType.values[0];
+    return `Create Contract: ${bytesToHex(hashBytes).slice(0, 8)}...`;
   }
 
   if (contextType.tag === "CreateContractExternalRef") {

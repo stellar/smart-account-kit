@@ -15,6 +15,7 @@ import { Keypair, hash, xdr, Address } from "@stellar/stellar-sdk";
 import type { ConnectedWallet, ExternalWalletAdapter } from "./types.js";
 import { SignerNotFoundError, ValidationError } from "./errors.js";
 import { Ed25519Signer } from "./signers.js";
+import { bytesToHex } from "./bytes.js";
 
 /** Storage key for persisted wallet connections */
 const WALLET_STORAGE_KEY = "external_wallets";
@@ -205,7 +206,7 @@ export class ExternalSignerManager {
       );
     }
     const signer = Ed25519Signer.fromSecret(secretKey, verifierAddress);
-    const publicKeyHex = signer.publicKey.toString("hex");
+    const publicKeyHex = bytesToHex(signer.publicKey);
     this.ed25519Signers.set(publicKeyHex, signer);
     return { address: signer.address, publicKey: publicKeyHex };
   }
@@ -218,7 +219,7 @@ export class ExternalSignerManager {
    * @internal
    */
   getEd25519Signer(keyData: Uint8Array | Buffer): Ed25519Signer | undefined {
-    return this.ed25519Signers.get(Buffer.from(keyData).toString("hex"));
+    return this.ed25519Signers.get(bytesToHex(keyData));
   }
 
   /**
@@ -228,7 +229,7 @@ export class ExternalSignerManager {
    * @internal
    */
   canSignEd25519(keyData: Uint8Array | Buffer): boolean {
-    return this.ed25519Signers.has(Buffer.from(keyData).toString("hex"));
+    return this.ed25519Signers.has(bytesToHex(keyData));
   }
 
   /**
@@ -244,7 +245,7 @@ export class ExternalSignerManager {
     const signer = this.getEd25519Signer(keyData);
     if (!signer) {
       throw new SignerNotFoundError(
-        `ed25519:${Buffer.from(keyData).toString("hex").slice(0, 16)}…`,
+        `ed25519:${bytesToHex(keyData).slice(0, 16)}…`,
         "Use kit.externalSigners.addEd25519FromSecret() to add the signer."
       );
     }

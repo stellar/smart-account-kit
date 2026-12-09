@@ -1,4 +1,4 @@
-import base64url from "base64url";
+import { base64UrlEncode } from "../bytes.js";
 import { describe, expect, it, vi } from "vitest";
 import type { StoredCredential } from "../types";
 import { MemoryStorage } from "../storage/memory";
@@ -138,7 +138,7 @@ describe("CredentialManager", () => {
 
   it("creates and saves a new passkey credential", async () => {
     const deps = makeDeps();
-    const credentialId = base64url.encode("credential-create");
+    const credentialId = base64UrlEncode("credential-create");
     const publicKey = Buffer.alloc(65, 9);
     deps.createPasskey.mockResolvedValue({
       rawResponse: { response: { transports: ["internal"] } },
@@ -241,7 +241,7 @@ describe("CredentialManager", () => {
   });
 
   it("deploys a wallet and optionally auto-submits it", async () => {
-    const credentialId = base64url.encode("credential-deploy");
+    const credentialId = base64UrlEncode("credential-deploy");
     const credential = {
       credentialId,
       publicKey: Buffer.alloc(65, 5),
@@ -285,7 +285,7 @@ describe("CredentialManager", () => {
   });
 
   it("does not connect when deployment is manual or fails", async () => {
-    const credentialId = base64url.encode("credential-not-deployed");
+    const credentialId = base64UrlEncode("credential-not-deployed");
     const credential = {
       credentialId,
       publicKey: Buffer.alloc(65, 5),
@@ -322,7 +322,7 @@ describe("CredentialManager", () => {
   });
 
   it("threads deploy() policies through to buildDeployTransaction", async () => {
-    const credentialId = base64url.encode("credential-policies");
+    const credentialId = base64UrlEncode("credential-policies");
     const credential = {
       credentialId,
       publicKey: Buffer.alloc(65, 7),
@@ -393,7 +393,7 @@ describe("CredentialManager", () => {
 
   it("keeps a secondary credential during syncAll", async () => {
     const credential = {
-      credentialId: base64url.encode("secondary-credential"),
+      credentialId: base64UrlEncode("secondary-credential"),
       publicKey: Buffer.alloc(65, 1),
       contractId: "CPARENT",
       createdAt: 1,
@@ -421,7 +421,7 @@ describe("CredentialManager", () => {
 
   it("marks an empty-contract pending credential occupied at its derived address", async () => {
     const credential = {
-      credentialId: base64url.encode("pending-credential"),
+      credentialId: base64UrlEncode("pending-credential"),
       publicKey: Buffer.alloc(65, 2),
       contractId: "",
       createdAt: 2,

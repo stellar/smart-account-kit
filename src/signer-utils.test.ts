@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import base64url from "base64url";
+import { base64UrlEncode } from "./bytes.js";
 import type { Signer } from "smart-account-kit-bindings";
 import {
   collectUniqueSigners,
@@ -28,7 +28,7 @@ describe("getCredentialIdFromSigner", () => {
   it("extracts the credential id suffix from a passkey External signer", () => {
     const cred = Buffer.alloc(20, 7);
     const signer = passkey(1, 7);
-    expect(getCredentialIdFromSigner(signer)).toBe(base64url.encode(cred));
+    expect(getCredentialIdFromSigner(signer)).toBe(base64UrlEncode(cred));
   });
 
   it("returns null for Delegated signers", () => {

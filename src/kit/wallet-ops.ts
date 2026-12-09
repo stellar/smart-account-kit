@@ -1,7 +1,7 @@
 import type { AuthenticationResponseJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON, AuthenticatorTransportFuture } from "@simplewebauthn/browser";
 import { Keypair, hash, xdr } from "@stellar/stellar-sdk";
 import type { Horizon } from "@stellar/stellar-sdk";
-import base64url from "../base64url.js";
+import { base64UrlDecode } from "../bytes.js";
 import type {
   StorageAdapter,
   StoredCredential,
@@ -74,7 +74,7 @@ export async function createWallet(
      */
     validateConstructorPolicies?: () => void;
     buildDeployTransaction: (
-      credentialIdBuffer: Buffer,
+      credentialId: Uint8Array,
       publicKey: Uint8Array
     ) => Promise<DeployTransaction>;
     signWithDeployer: (tx: contract.AssembledTransaction<null>) => Promise<void>;
@@ -117,7 +117,7 @@ export async function createWallet(
     credentialId,
     publicKey,
     contractId: deriveContractAddress(
-      base64url.toBuffer(credentialId),
+      base64UrlDecode(credentialId),
       deps.deployerKeypair.publicKey(),
       deps.networkPassphrase
     ),
@@ -131,15 +131,15 @@ export async function createWallet(
   await deps.storage.save(storedCredential);
   deps.events.emit("credentialCreated", { credential: storedCredential });
 
-  const credentialIdBuffer = base64url.toBuffer(credentialId);
+  const credentialIdBytes = base64UrlDecode(credentialId);
   const contractId = deriveContractAddress(
-    credentialIdBuffer,
+    credentialIdBytes,
     deps.deployerKeypair.publicKey(),
     deps.networkPassphrase
   );
 
   const deployTx = await deps.buildDeployTransaction(
-    credentialIdBuffer,
+    credentialIdBytes,
     publicKey
   );
   await deps.storage.update(
@@ -406,9 +406,9 @@ export async function connectWithCredentials(
   }
 
   if (!contractId && credentialId) {
-    const credentialIdBuffer = base64url.toBuffer(credentialId);
+    const credentialIdBytes = base64UrlDecode(credentialId);
     contractId = deriveContractAddress(
-      credentialIdBuffer,
+      credentialIdBytes,
       deps.deployerKeypair.publicKey(),
       deps.networkPassphrase
     );
@@ -523,7 +523,7 @@ export async function connectWithCredentials(
           }
         : {
             expectedDeployer: deps.deployerKeypair.publicKey(),
-            expectedSalt: hash(base64url.toBuffer(credentialId)),
+            expectedSalt: hash(base64UrlDecode(credentialId)),
             expectedPolicies: deps.expectedPolicies ?? [],
           }),
     },

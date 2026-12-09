@@ -50,6 +50,7 @@ import {
 import { toAuthEntry, type AuthEntryInput } from "./kit/auth-entry-input.js";
 import { SmartAccountErrorCode, ValidationError } from "./errors.js";
 import { ED25519_PUBLIC_KEY_SIZE, ED25519_SIGNATURE_SIZE } from "./constants.js";
+import { toCompatBuffer } from "./bytes.js";
 
 /** The digest material every signer on one auth entry commits to. */
 export interface EntryAuthDigest {
@@ -146,7 +147,7 @@ export class Ed25519Signer implements AuthDigestSigner {
   private readonly verifierAddress: string;
 
   constructor(keypair: Keypair, ed25519VerifierAddress: string) {
-    const publicKey = Buffer.from(keypair.rawPublicKey());
+    const publicKey = toCompatBuffer(keypair.rawPublicKey());
     if (publicKey.length !== ED25519_PUBLIC_KEY_SIZE) {
       throw new ValidationError(
         `Ed25519 public key must be ${ED25519_PUBLIC_KEY_SIZE} bytes`,
@@ -181,7 +182,7 @@ export class Ed25519Signer implements AuthDigestSigner {
 
   /** The 32-byte Ed25519 public key (= the External signer's key data). */
   get publicKey(): Buffer {
-    return Buffer.from(this.keypair.rawPublicKey());
+    return toCompatBuffer(this.keypair.rawPublicKey());
   }
 
   /** The G-address form of this signer's public key. */
@@ -209,7 +210,7 @@ export class Ed25519Signer implements AuthDigestSigner {
         { actualLength: signature.length }
       );
     }
-    return Buffer.from(signature);
+    return toCompatBuffer(signature);
   }
 }
 
@@ -395,7 +396,7 @@ export async function signAuthEntryWithSigners(
 
   for (const signer of signers) {
     const signatureBytes = await signer.signAuthDigest(authDigest);
-    upsertAuthPayloadSigner(authPayload, signer.signer, Buffer.from(signatureBytes));
+    upsertAuthPayloadSigner(authPayload, signer.signer, toCompatBuffer(signatureBytes));
   }
 
   authPayload.context_rule_ids = [...contextRuleIds];

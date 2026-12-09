@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import base64url from "base64url";
+import { base64UrlDecode, base64UrlEncode } from "../bytes.js";
 import { Address, StrKey, hash, xdr } from "@stellar/stellar-sdk";
 import type { Signer as ContractSigner } from "smart-account-kit-bindings";
 import {
@@ -49,7 +49,7 @@ async function spkiPublicKeyB64(): Promise<string> {
   const spki = Buffer.from(
     new Uint8Array(await crypto.subtle.exportKey("spki", keyPair.publicKey))
   );
-  return base64url.encode(spki);
+  return base64UrlEncode(spki);
 }
 
 describe("createPasskey", () => {
@@ -99,7 +99,7 @@ describe("signAuthEntry", () => {
   const credentialId = "cred-abc";
   const signer: ContractSigner = {
     tag: "External",
-    values: [VERIFIER, Buffer.concat([Buffer.alloc(65, 4), base64url.toBuffer(credentialId)])],
+    values: [VERIFIER, Buffer.concat([Buffer.alloc(65, 4), base64UrlDecode(credentialId)])],
   };
 
   function makeSigningDeps(overrides: {
@@ -109,9 +109,9 @@ describe("signAuthEntry", () => {
     const startAuthentication = overrides.startAuthentication ?? vi.fn(async () => ({
       id: credentialId,
       response: {
-        signature: base64url.encode(derSignature()),
-        authenticatorData: base64url.encode(Buffer.alloc(37, 1)),
-        clientDataJSON: base64url.encode(Buffer.from('{"type":"webauthn.get"}')),
+        signature: base64UrlEncode(derSignature()),
+        authenticatorData: base64UrlEncode(Buffer.alloc(37, 1)),
+        clientDataJSON: base64UrlEncode(Buffer.from('{"type":"webauthn.get"}')),
       },
     }));
     const update = vi.fn();
@@ -212,7 +212,7 @@ describe("signAuthEntry", () => {
       );
       expect(resolveAuthDigestScheme).toHaveBeenCalledWith(CONTRACT);
       expect(startAuthentication).toHaveBeenCalledWith({
-        optionsJSON: expect.objectContaining({ challenge: base64url.encode(authDigest) }),
+        optionsJSON: expect.objectContaining({ challenge: base64UrlEncode(authDigest) }),
       });
     });
   }
@@ -237,7 +237,7 @@ describe("signAuthEntry", () => {
     );
     expect(resolveAuthDigestScheme).not.toHaveBeenCalled();
     expect(startAuthentication).toHaveBeenCalledWith({
-      optionsJSON: expect.objectContaining({ challenge: base64url.encode(authDigest) }),
+      optionsJSON: expect.objectContaining({ challenge: base64UrlEncode(authDigest) }),
     });
   });
 

@@ -30,6 +30,13 @@ import {
   collectUniqueSigners,
 } from "../signer-utils.js";
 import {
+  base64Decode,
+  bytesToHex,
+  hexToBytes,
+  toCompatBuffer,
+  utf8ToBytes,
+} from "../bytes.js";
+import {
   buildAddressSignatureScVal,
   buildSignaturePreimage,
   createAddressCredentials,
@@ -169,12 +176,12 @@ export class MultiSignerManager {
 
       // External signer without a credential ID: an Ed25519 signer if we hold a
       // matching local keypair (key data is the 32-byte public key).
-      const keyData = signer.values[1] as Buffer;
+      const keyData = signer.values[1];
       if (keyData && this.deps.externalSigners.canSignEd25519(keyData)) {
         selected.push({
           signer,
           type: "ed25519",
-          ed25519PublicKey: Buffer.from(keyData).toString("hex"),
+          ed25519PublicKey: bytesToHex(keyData),
         });
       } else if (keyData) {
         // Loud drop: an Ed25519 External signer with no matching local key is
@@ -185,7 +192,7 @@ export class MultiSignerManager {
         // exclude the signer. (For threshold/k-of-n rules, signing with the
         // available subset is legitimate, so this is a warning, not a throw.)
         console.warn(
-          `[SmartAccountKit] Ed25519 signer ${Buffer.from(keyData).toString("hex").slice(0, 16)}… ` +
+          `[SmartAccountKit] Ed25519 signer ${bytesToHex(keyData).slice(0, 16)}… ` +
             "has no matching local key and will not sign. Re-import it via " +
             "kit.externalSigners.addEd25519FromSecret() if this rule requires it."
         );
@@ -225,7 +232,7 @@ export class MultiSignerManager {
     signedEntry = withUpdatedAddressCredentials(signedEntry, {
       signature: buildAddressSignatureScVal(
         StrKey.decodeEd25519PublicKey(authAddress),
-        Buffer.from(signedAuthEntry, "base64")
+        base64Decode(signedAuthEntry)
       ),
     });
 
@@ -269,7 +276,7 @@ export class MultiSignerManager {
 
     for (const ed25519Signer of ed25519Signers) {
       if (!ed25519Signer.ed25519PublicKey) continue;
-      if (!this.deps.externalSigners.canSignEd25519(Buffer.from(ed25519Signer.ed25519PublicKey, "hex"))) {
+      if (!this.deps.externalSigners.canSignEd25519(hexToBytes(ed25519Signer.ed25519PublicKey))) {
         return failedTransaction(
           new SignerNotFoundError(
             `ed25519:${ed25519Signer.ed25519PublicKey.slice(0, 16)}…`,
@@ -427,7 +434,7 @@ export class MultiSignerManager {
         for (const ed25519Signer of ed25519Signers) {
           if (!ed25519Signer.ed25519PublicKey || !ed25519Signer.signer) continue;
           const signatureBytes = this.deps.externalSigners.signEd25519Digest(
-            Buffer.from(ed25519Signer.ed25519PublicKey, "hex"),
+            toCompatBuffer(hexToBytes(ed25519Signer.ed25519PublicKey)),
             authDigest
           );
           upsertAuthPayloadSigner(
@@ -441,7 +448,7 @@ export class MultiSignerManager {
         // a separate nested require_auth entry created below.
         for (const walletSigner of walletSigners) {
           if (!walletSigner.walletAddress) continue;
-          upsertAuthPayloadSigner(authPayload, walletSigner.signer as ContractSigner, Buffer.alloc(0));
+          upsertAuthPayloadSigner(authPayload, walletSigner.signer as ContractSigner, toCompatBuffer(new Uint8Array(0)));
         }
         signedEntry = withUpdatedAddressCredentials(signedEntry, {
           signatureExpirationLedger: expiration,
@@ -474,7 +481,7 @@ export class MultiSignerManager {
 
           const delegatedPreimage = xdr.HashIdPreimage.envelopeTypeSorobanAuthorization(
             new xdr.HashIdPreimageSorobanAuthorization({
-              networkId: hash(Buffer.from(this.deps.networkPassphrase)),
+              networkId: hash(utf8ToBytes(this.deps.networkPassphrase)),
               nonce: delegatedNonce,
               signatureExpirationLedger: expiration,
               invocation: delegatedInvocation,
@@ -495,7 +502,7 @@ export class MultiSignerManager {
                   signatureExpirationLedger: expiration,
                   signature: buildAddressSignatureScVal(
                     StrKey.decodeEd25519PublicKey(walletSigner.walletAddress),
-                    Buffer.from(walletSignatureBase64, "base64")
+                    base64Decode(walletSignatureBase64)
                   ),
                 })
               ),

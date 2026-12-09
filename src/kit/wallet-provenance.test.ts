@@ -12,7 +12,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { Api, type Server } from "@stellar/stellar-sdk/rpc";
 import { describe, expect, it, vi } from "vitest";
-import base64url from "../base64url.js";
+import { base64UrlDecode, base64UrlEncode } from "../bytes.js";
 import { signerToScVal } from "./auth-payload.js";
 import {
   constructorArgsHash,
@@ -28,8 +28,8 @@ const LEDGER = 987_654;
 const SOURCE = Keypair.random();
 const DEPLOYER = Keypair.random();
 const VERIFIER = StrKey.encodeContract(Buffer.alloc(32, 7));
-const CREDENTIAL_ID = base64url.encode(Buffer.from("credential-id"));
-const CREDENTIAL_BYTES = base64url.toBuffer(CREDENTIAL_ID);
+const CREDENTIAL_ID = base64UrlEncode(Buffer.from("credential-id"));
+const CREDENTIAL_BYTES = Buffer.from(base64UrlDecode(CREDENTIAL_ID));
 const SALT = hash(CREDENTIAL_BYTES);
 
 function externalSigner(publicKey: Uint8Array, credential = CREDENTIAL_BYTES) {
@@ -299,9 +299,9 @@ async function freshAssertion(
     type: "public-key",
     clientExtensionResults: {},
     response: {
-      authenticatorData: base64url.encode(authenticatorData),
-      clientDataJSON: base64url.encode(clientDataJSON),
-      signature: base64url.encode(derFromCompact(compact)),
+      authenticatorData: base64UrlEncode(authenticatorData),
+      clientDataJSON: base64UrlEncode(clientDataJSON),
+      signature: base64UrlEncode(derFromCompact(compact)),
     },
   };
 }
@@ -324,7 +324,7 @@ describe("verifyFreshAssertion", () => {
     const attackerPublicKey = new Uint8Array(
       await crypto.subtle.exportKey("raw", attacker.publicKey)
     );
-    const challenge = base64url.encode(hash(Buffer.from("fresh-proof")));
+    const challenge = base64UrlEncode(hash(Buffer.from("fresh-proof")));
     const response = await freshAssertion(
       pair.privateKey,
       CREDENTIAL_ID,
@@ -371,7 +371,7 @@ describe("verifyFreshAssertion", () => {
 
     await expect(
       verifyFreshAssertion(
-        { ...response, rawId: base64url.encode(Buffer.from("different")) },
+        { ...response, rawId: base64UrlEncode(Buffer.from("different")) },
         policy
       )
     ).resolves.toMatchObject({ ok: false, reason: "key_id" });
@@ -389,7 +389,7 @@ describe("verifyFreshAssertion", () => {
           ...response,
           response: {
             ...response.response,
-            clientDataJSON: base64url.encode(Buffer.from("null", "utf8")),
+            clientDataJSON: base64UrlEncode(Buffer.from("null", "utf8")),
           },
         },
         policy
