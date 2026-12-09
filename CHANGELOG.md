@@ -2,7 +2,9 @@
 
 All reviews in this changelog are internal engineering reviews unless a linked report states otherwise.
 
-## Unreleased
+## 0.11.1 — 2026-12-09
+
+This release keeps `smart-account-kit-bindings@0.6.0` unchanged.
 
 ### Fixed
 
@@ -14,7 +16,11 @@ All reviews in this changelog are internal engineering reviews unless a linked r
 - `verifyAssertionClaims` and `authenticateCredential` now guard malformed JSON `"null"` `clientDataJSON`, check `type === "public-key"`, cap pre-decode payload lengths, wrap `crypto.subtle.verify` errors, and verify `rawId` byte-equivalence with `id` (preserving padded base64url and standard base64 `rawId` values from custom adapters).
 - `SignerManager.addPasskey` now prefers the currently connected credential when looking up a verified credential for the wallet.
 - `MemoryStorage` now avoids assuming a global `Buffer` when deep-cloning stored credentials.
-- Removed all unguarded `Buffer` globals and the CommonJS `base64url` dependency across the SDK, replacing internal byte/hex/UTF-8/base64url operations with runtime-neutral `Uint8Array` helpers so `smart-account-kit` works in browsers without a `Buffer` polyfill (#43). Public APIs that declare `Buffer` in 0.11.x still return `Buffer` instances when `globalThis.Buffer` is present and fall back to `Uint8Array` when absent. Removed the workaround `Buffer` polyfill from `indexer/demo`, and added a `Buffer`-free smoke check to `scripts/verify-esm.mjs`.
+- Removed all unguarded `Buffer` globals and the CommonJS `base64url` dependency across the SDK, replacing internal byte/hex/UTF-8/base64url operations with runtime-neutral `Uint8Array` helpers so `smart-account-kit` works in browsers without a `Buffer` polyfill (#43, #46). Public APIs that declare `Buffer` in 0.11.x still return `Buffer` instances when `globalThis.Buffer` is present and fall back to `Uint8Array` when absent. Removed the workaround `Buffer` polyfill from `indexer/demo`, and added a `Buffer`-free smoke check plus static `dist/**/*.js` scan to `scripts/verify-esm.mjs`.
+
+### Chore
+
+- Bumped workspace `ws` overrides (`7.5.14` and `8.23.1`) for `GHSA-37g9-w4hg-h9qr` and documented the scoped optional-peer `zod` audit ignore (`GHSA-mrhx-c7xc-m3w5`, #35) in `SECURITY.md` (#44).
 
 ## 0.11.0 — 2026-11-27
 
