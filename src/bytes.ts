@@ -53,16 +53,6 @@ export function toCompatBuffer(bytes: Uint8Array): Buffer {
   return new Uint8Array(bytes) as unknown as Buffer;
 }
 
-/** Return a fresh `Uint8Array` view/copy from any `Uint8Array` (including `Buffer`). */
-export function toUint8Array(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-}
-
-/** Copy bytes into a fresh standalone `Uint8Array`. */
-export function copyBytes(bytes: Uint8Array): Uint8Array {
-  return new Uint8Array(bytes);
-}
-
 /** Encode a UTF-8 string into bytes. */
 export function utf8ToBytes(value: string): Uint8Array {
   return textEncoder.encode(value);
@@ -124,13 +114,14 @@ export function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** Byte-for-byte equality between two `Uint8Array` values. */
+/** Constant-time byte-for-byte equality between two equal-length `Uint8Array` values. */
 export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
+  let diff = 0;
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return false;
+    diff |= a[i]! ^ b[i]!;
   }
-  return true;
+  return diff === 0;
 }
 
 /**

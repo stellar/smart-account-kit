@@ -1017,4 +1017,27 @@ describe("MultiSignerManager authorization digest schemes", () => {
     const submittedAuthEntry = resimTx.operations[0].auth[0] as xdr.SorobanAuthorizationEntry;
     expect(submittedAuthEntry.rootInvocation.subInvocations).toHaveLength(0);
   });
+
+  it("returns failedTransaction(SignerNotFoundError) instead of rejecting on malformed ed25519PublicKey", async () => {
+    const deps = makeDeps();
+    const contractId = deps.getContractId();
+    const entry = makeAddressAuthEntry(contractId);
+    const manager = new MultiSignerManager(deps);
+
+    for (const badKey of ["not-valid-hex", "0x" + "aa".repeat(32), "abc", "GABC123"]) {
+      const result = await manager.operation(
+        pingOperation([entry]),
+        [{
+          signer: { tag: "External", values: [makeContract(9), new Uint8Array(32).fill(1)] },
+          type: "ed25519",
+          ed25519PublicKey: badKey,
+        }]
+      );
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error).toBeInstanceOf(SignerNotFoundError);
+      }
+    }
+  });
 });

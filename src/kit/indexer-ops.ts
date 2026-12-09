@@ -49,10 +49,5 @@ function normalizeCredentialIdToHex(credentialId: string): string {
     return credentialId.toLowerCase();
   }
 
-  try {
-    const bytes = base64UrlDecode(credentialId);
-    return bytesToHex(bytes);
-  } catch {
-    return credentialId.toLowerCase();
-  }
+  return bytesToHex(base64UrlDecode(credentialId));
 }

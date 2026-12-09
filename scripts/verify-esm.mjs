@@ -13,6 +13,9 @@
  * It runs as part of `pnpm build`, so a regression fails the build (and release).
  */
 import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const failures = [];
 
@@ -129,6 +132,39 @@ try {
   const detail = err.stderr?.toString()?.trim() || String(err.message);
   failures.push(`Buffer-free smoke test: ${detail}`);
   console.log(`  FAIL Buffer-free smoke test:\n${detail}`);
+}
+
+// Static guard: ensure no compiled JS module under dist/ introduces an
+// unguarded global Buffer reference outside the two explicitly guarded sites.
+const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+const allowedBufferFiles = new Set(["bytes.js", "storage/memory.js"]);
+function collectJsFiles(dir) {
+  const results = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      results.push(...collectJsFiles(full));
+    } else if (entry.endsWith(".js")) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+for (const file of collectJsFiles(distDir)) {
+  const rel = relative(distDir, file).replace(/\\/g, "/");
+  if (allowedBufferFiles.has(rel)) continue;
+  const content = readFileSync(file, "utf8");
+  // Strip single-line and multi-line comments before scanning for `\bBuffer\b`.
+  const codeOnly = content
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  if (/\bBuffer\b/.test(codeOnly)) {
+    failures.push(`dist/${rel}: unexpected Buffer reference in compiled JS`);
+    console.log(`  FAIL dist/${rel}: unexpected Buffer reference in compiled JS`);
+  }
+}
+if (!failures.some((f) => f.includes("unexpected Buffer reference"))) {
+  console.log("  ok  dist/**/*.js static Buffer scan (0 unguarded references)");
 }
 
 if (failures.length) {

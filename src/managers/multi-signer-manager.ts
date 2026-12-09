@@ -276,7 +276,18 @@ export class MultiSignerManager {
 
     for (const ed25519Signer of ed25519Signers) {
       if (!ed25519Signer.ed25519PublicKey) continue;
-      if (!this.deps.externalSigners.canSignEd25519(hexToBytes(ed25519Signer.ed25519PublicKey))) {
+      let keyBytes: Uint8Array;
+      try {
+        keyBytes = hexToBytes(ed25519Signer.ed25519PublicKey);
+      } catch {
+        return failedTransaction(
+          new SignerNotFoundError(
+            `ed25519:${ed25519Signer.ed25519PublicKey.slice(0, 16)}…`,
+            "Use kit.externalSigners.addEd25519FromSecret() to add the signer."
+          )
+        );
+      }
+      if (!this.deps.externalSigners.canSignEd25519(keyBytes)) {
         return failedTransaction(
           new SignerNotFoundError(
             `ed25519:${ed25519Signer.ed25519PublicKey.slice(0, 16)}…`,
