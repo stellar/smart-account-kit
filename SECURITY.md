@@ -16,7 +16,10 @@ The repository audit reports one low-severity [`elliptic@6.6.1` advisory](https:
 It enters through the optional wallet kit's Hot Wallet and Trezor integrations.
 The package has no patched `elliptic` release.
 Do not enable those wallet modules for production assets.
-CI rejects every dependency advisory at moderate severity or higher.
+
+`package.json` also scopes an audit ignore for one high-severity [`zod` advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) (tracked in [#35](https://github.com/stellar/smart-account-kit/issues/35)).
+It enters only through the optional `@creit-tech/stellar-wallets-kit` peer dependency (`@reown/appkit-wallet` and `@coinbase/cdp-sdk` on `zod` 3.x) and is not present in the published `smart-account-kit` package.
+CI rejects every other dependency advisory at moderate severity or higher.
 
 Do not store or control assets you cannot afford to lose.
 Limit balances, signer permissions, policy allowances, and relayer permissions.
