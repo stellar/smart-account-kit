@@ -226,3 +226,19 @@ export function base64UrlDecode(input: string): Uint8Array {
 export function base64Decode(input: string): Uint8Array {
   return base64UrlDecode(input);
 }
+
+/**
+ * Strictly decode canonical, unpadded RFC 4648 base64url into an owned `Uint8Array`.
+ *
+ * Rejects non-base64url characters (including `+`, `/`, `=`, whitespace),
+ * impossible lengths (`length % 4 === 1`), and non-canonical trailing bits
+ * where `base64UrlEncode(decoded) !== input`.
+ */
+export function base64UrlDecodeStrict(input: string): Uint8Array | undefined {
+  if (input.length === 0) return new Uint8Array(0);
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) return undefined;
+  if (input.length % 4 === 1) return undefined;
+  const decoded = base64UrlDecode(input);
+  if (base64UrlEncode(decoded) !== input) return undefined;
+  return decoded;
+}

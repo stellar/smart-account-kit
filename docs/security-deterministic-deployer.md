@@ -113,3 +113,5 @@ It does not replace an independent audit or an integrator review.
 - Keep the accepted code check after provenance validation exists.
 
 Do not use current contract state as the only source of deployment provenance.
+
+For connect-only wallets deployed by an immutable factory contract (without the shared deployer or indexer), see [`security-wallet-factories.md`](./security-wallet-factories.md).

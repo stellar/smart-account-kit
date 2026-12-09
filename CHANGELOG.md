@@ -9,6 +9,17 @@ All reviews in this changelog are internal engineering reviews unless a linked r
 - Migrated all remaining public `Buffer` types and outputs to `Uint8Array` and removed the `0.11.x` `toCompatBuffer()` compatibility shim (#48): `EntryAuthDigest` (`signaturePayload`, `authDigest`), `AuthDigestSigner.signAuthDigest`, `Ed25519Signer.publicKey`, `Ed25519Signer.signAuthDigest`, `ExternalSignerManager.signEd25519Digest`, `WebAuthnSigData`, `MemoryStorage`, and builder/kit inputs (`upgrade`, `createExternalSigner`, `createWebAuthnSigner`, `createEd25519Signer`, `createCreateContractContext`, `validateExternalKeySize`). `smart-account-kit` now emits zero `Buffer` references in compiled JS and `.d.ts` declarations (`tsconfig.json` uses `"types": []`).
   - **Migration note:** Custom `AuthDigestSigner` implementations whose `signAuthDigest(authDigest)` previously called `Buffer`-only methods such as `.toString("hex")` or `.equals(...)` must switch to `Uint8Array` helpers (e.g., `xdr.encodeBytes(authDigest, "hex")` from `@stellar/stellar-sdk`); TypeScript method parameter bivariance will not flag a `Buffer` parameter annotation automatically, and `Uint8Array#toString("hex")` returns comma-separated decimal bytes.
 
+### Added
+
+- **Experimental connect-only wallet-factory mode** (`SmartAccountConfig.walletFactories`): connect to smart accounts deployed by immutable 2-arg `(signers, policies)` factory contracts (storing their pinned 32-byte account WASM hash as the sole `Symbol("wasm")` instance entry) without an indexer or per-wallet creation-tx lookup. Uses `@noble/curves/nist.js` (`@noble/curves` `^2.5.0`) for audited P-256 public-key recovery with WebCrypto re-verification. See [`docs/security-wallet-factories.md`](./docs/security-wallet-factories.md).
+  - New exports: `deriveFactoryWalletAddress`, `verifyFactoryBirth`, `WalletFactoryError`, `WalletNotFoundError`, `SmartAccountErrorCode.WALLET_FACTORY_UNVERIFIED`, and types `WalletFactoryConfig`, `StoredFactoryApproval`, `WalletCandidateSummary`, `ConnectWalletOptions`, `DerivedFactoryWallet`, `FactoryBirthFailure`, `FactoryBirthResult`.
+  - New optional fields on `StoredSession` (`provenanceMode`, `networkId`) and `StoredCredential` (`factoryApproval`). Custom `StorageAdapter` implementations must round-trip these fields to preserve silent restore and mode isolation.
+
+### Fixed
+
+- `CredentialManager.sync()` and `delete()` no longer treat RPC transport/network errors as on-chain contract absence, preventing accidental deletion of deployed credentials during RPC outages.
+- `SignerManager.addPasskey()` now assembles the `add_signer` transaction before persisting the new credential locally.
+
 ## 0.11.1 — 2026-12-09
 
 This release keeps `smart-account-kit-bindings@0.6.0` unchanged.

@@ -75,30 +75,9 @@ export class SignerManager {
       userName
     );
 
-    // Store the credential
-    const storedCredential: StoredCredential = {
-      credentialId,
-      publicKey,
-      contractId,
-      nickname: options?.nickname ?? `${userName} - ${new Date().toLocaleDateString()}`,
-      createdAt: Date.now(),
-      transports: rawResponse.response.transports,
-      isPrimary: false,
-      contextRuleId,
-      deploymentStatus: "deployed",
-      associationVerified: true,
-      birthWasmHash: verifiedWallet.birthWasmHash,
-      creationTransactionHash: verifiedWallet.creationTransactionHash,
-      creationLedger: verifiedWallet.creationLedger,
-      birthConstructorArgsHash: verifiedWallet.birthConstructorArgsHash,
-    };
-
-    await this.deps.storage.save(storedCredential);
-
-    // Emit credential created event
-    this.deps.events.emit("credentialCreated", { credential: storedCredential });
-
-    // Build the External signer for the contract
+    // Build and validate the External signer + assemble add_signer BEFORE
+    // persisting local state so an assembly failure never leaves an orphan
+    // deployed-looking secondary row in storage.
     const keyData = buildKeyData(publicKey, credentialId);
     const signer: ContractSigner = {
       tag: "External",
@@ -106,11 +85,48 @@ export class SignerManager {
     };
     validateSigner(signer);
 
-    // Build and return the add_signer transaction
     const transaction = await wallet.add_signer({
       context_rule_id: contextRuleId,
       signer,
     });
+
+    // Store the credential
+    const storedCredential: StoredCredential = verifiedWallet.factoryApproval
+      ? {
+          credentialId,
+          publicKey,
+          contractId,
+          nickname: options?.nickname ?? `${userName} - ${new Date().toLocaleDateString()}`,
+          createdAt: Date.now(),
+          transports: rawResponse.response.transports,
+          isPrimary: false,
+          contextRuleId,
+          deploymentStatus: "deployed",
+          associationVerified: true,
+          birthWasmHash: verifiedWallet.factoryApproval.accountWasmHash,
+          factoryApproval: { ...verifiedWallet.factoryApproval },
+        }
+      : {
+          credentialId,
+          publicKey,
+          contractId,
+          nickname: options?.nickname ?? `${userName} - ${new Date().toLocaleDateString()}`,
+          createdAt: Date.now(),
+          transports: rawResponse.response.transports,
+          isPrimary: false,
+          contextRuleId,
+          deploymentStatus: "deployed",
+          associationVerified: true,
+          birthWasmHash: verifiedWallet.birthWasmHash,
+          creationTransactionHash: verifiedWallet.creationTransactionHash,
+          creationLedger: verifiedWallet.creationLedger,
+          birthConstructorArgsHash: verifiedWallet.birthConstructorArgsHash,
+        };
+
+    await this.deps.storage.save(storedCredential);
+
+    // Emit credential created event
+    this.deps.events.emit("credentialCreated", { credential: storedCredential });
 
     return {
       credentialId,

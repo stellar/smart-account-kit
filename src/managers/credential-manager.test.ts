@@ -377,7 +377,7 @@ describe("CredentialManager", () => {
       if (_contractId === "CCONTRACT") {
         return {};
       }
-      throw new Error("missing");
+      throw Object.assign(new Error("Contract data not found"), { code: 404 });
     });
     const manager = new CredentialManager({
       ...deps,
@@ -433,7 +433,7 @@ describe("CredentialManager", () => {
     deps.deriveContractAddress.mockReturnValue("CDERIVED");
     deps.rpc.getContractData.mockImplementation(async (contractId: string) => {
       if (contractId === "CDERIVED") return {};
-      throw new Error("missing");
+      throw Object.assign(new Error("Contract data not found"), { code: 404 });
     });
     const manager = new CredentialManager({
       ...deps,
@@ -486,7 +486,7 @@ describe("CredentialManager", () => {
       if (contractId === "CCONTRACT") {
         return {};
       }
-      throw new Error("missing");
+      throw Object.assign(new Error("Contract data not found"), { code: 404 });
     });
     const manager = new CredentialManager({
       ...deps,
@@ -515,7 +515,9 @@ describe("CredentialManager", () => {
         birthConstructorArgsHash: "cd".repeat(32),
       },
     ]);
-    deps.rpc.getContractData.mockRejectedValue(new Error("missing"));
+    deps.rpc.getContractData.mockRejectedValue(
+      Object.assign(new Error("Contract data not found"), { code: 404 })
+    );
     const manager = new CredentialManager({
       ...deps,
       getContractId: vi.fn().mockReturnValue(undefined),
@@ -525,6 +527,62 @@ describe("CredentialManager", () => {
     await manager.delete("cred-1");
 
     expect(deps.storage.delete).toHaveBeenCalledWith("cred-1");
+  });
+
+  it("refuses to delete or miscount deployer credentials during an RPC outage, and refuses deploying factory-managed credentials", async () => {
+    const deployed: StoredCredential = {
+      credentialId: "cred-outage",
+      publicKey: Buffer.alloc(65, 1),
+      contractId: "CCONTRACT",
+      createdAt: 1,
+      deploymentStatus: "deployed",
+      birthWasmHash: "ab".repeat(32),
+      creationTransactionHash: "12".repeat(32),
+      creationLedger: 123,
+      birthConstructorArgsHash: "cd".repeat(32),
+    };
+    const factoryRow: StoredCredential = {
+      credentialId: "cred-factory",
+      publicKey: Buffer.alloc(65, 4),
+      contractId: "CFACTORYWALLET",
+      createdAt: 2,
+      deploymentStatus: "deployed",
+      birthWasmHash: "ab".repeat(32),
+      factoryApproval: {
+        factoryId: "CFACTORY",
+        factoryWasmHash: "aa".repeat(32),
+        accountWasmHash: "ab".repeat(32),
+        primaryCredentialId: "cred-factory",
+        primaryPublicKeyHex: "04".padEnd(130, "a"),
+        rpId: "app.example.com",
+      },
+    };
+    const deps = makeDeps([deployed, factoryRow]);
+    deps.rpc.getContractData.mockRejectedValue(
+      Object.assign(new Error("RPC 503"), { code: 503 })
+    );
+    const manager = new CredentialManager({
+      ...deps,
+      getContractId: vi.fn().mockReturnValue(undefined),
+      rpName: "App",
+    });
+
+    await expect(manager.delete("cred-outage")).rejects.toThrow(
+      /could not be verified/i
+    );
+    expect(deps.storage.delete).not.toHaveBeenCalled();
+
+    await expect(manager.syncAll()).resolves.toEqual({
+      deployed: 0,
+      pending: 0,
+      failed: 0,
+      errors: 1,
+    });
+
+    await expect(manager.deploy("cred-factory")).rejects.toThrow(
+      /wallet-factory mode/i
+    );
+    expect(deps.buildDeployTransaction).not.toHaveBeenCalled();
   });
 
   it("refuses to delete deployed credentials", async () => {

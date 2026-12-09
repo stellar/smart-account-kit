@@ -157,6 +157,7 @@ const kit = new SmartAccountKit({
 | `indexerUrl` | `string \| false` | No | Custom indexer base URL, or `false` to disable indexing |
 | `indexerAuthToken` | `string` | No | Provider token sent as `Authorization: Bearer <token>` (not needed for Mercury's public reads) |
 | `contextRuleProbe` | `object` | No | Bounded on-chain fallback for active-rule discovery |
+| `walletFactories` | `WalletFactoryConfig[]` | No | **Experimental.** Connect-only immutable wallet-factory mode (`{ address, factoryWasmHash, accountWasmHash, label? }[]`). Disables `createWallet()` and `credentials.deploy()` — see [wallet-factory security notes](./docs/security-wallet-factories.md) |
 | `relayerUrl` | `string` | No | Relayer proxy URL for fee sponsoring |
 
 #### Deployer keypair

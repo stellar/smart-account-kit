@@ -14,6 +14,9 @@ function cloneCredential(credential: StoredCredential): StoredCredential {
     ...credential,
     publicKey: new Uint8Array(credential.publicKey),
     ...(credential.transports ? { transports: [...credential.transports] } : {}),
+    ...(credential.factoryApproval
+      ? { factoryApproval: { ...credential.factoryApproval } }
+      : {}),
   };
 }
 
