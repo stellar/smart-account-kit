@@ -134,37 +134,35 @@ try {
   console.log(`  FAIL Buffer-free smoke test:\n${detail}`);
 }
 
-// Static guard: ensure no compiled JS module under dist/ introduces an
-// unguarded global Buffer reference outside the two explicitly guarded sites.
+// Static guard: ensure no compiled JS or emitted .d.ts file under dist/
+// references global Buffer anywhere in code or public declarations.
 const distDir = fileURLToPath(new URL("../dist", import.meta.url));
-const allowedBufferFiles = new Set(["bytes.js", "storage/memory.js"]);
-function collectJsFiles(dir) {
+function collectDistFiles(dir) {
   const results = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
-      results.push(...collectJsFiles(full));
-    } else if (entry.endsWith(".js")) {
+      results.push(...collectDistFiles(full));
+    } else if (entry.endsWith(".js") || entry.endsWith(".d.ts")) {
       results.push(full);
     }
   }
   return results;
 }
-for (const file of collectJsFiles(distDir)) {
+for (const file of collectDistFiles(distDir)) {
   const rel = relative(distDir, file).replace(/\\/g, "/");
-  if (allowedBufferFiles.has(rel)) continue;
   const content = readFileSync(file, "utf8");
   // Strip single-line and multi-line comments before scanning for `\bBuffer\b`.
   const codeOnly = content
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
   if (/\bBuffer\b/.test(codeOnly)) {
-    failures.push(`dist/${rel}: unexpected Buffer reference in compiled JS`);
-    console.log(`  FAIL dist/${rel}: unexpected Buffer reference in compiled JS`);
+    failures.push(`dist/${rel}: unexpected Buffer reference`);
+    console.log(`  FAIL dist/${rel}: unexpected Buffer reference`);
   }
 }
 if (!failures.some((f) => f.includes("unexpected Buffer reference"))) {
-  console.log("  ok  dist/**/*.js static Buffer scan (0 unguarded references)");
+  console.log("  ok  dist/**/*.{js,d.ts} static Buffer scan (0 references)");
 }
 
 if (failures.length) {

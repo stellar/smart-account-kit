@@ -5,7 +5,7 @@
  * deployment, and synchronization with on-chain state.
  */
 
-import { base64UrlDecode, toCompatBuffer } from "../bytes.js";
+import { base64UrlDecode } from "../bytes.js";
 import { xdr } from "@stellar/stellar-sdk";
 import type { contract, rpc } from "@stellar/stellar-sdk";
 import type { AuthenticatorTransportFuture } from "@simplewebauthn/browser";
@@ -178,7 +178,7 @@ export class CredentialManager {
       throw new Error(`Credential ${credentialId} not found in storage`);
     }
 
-    const credentialIdBytes = toCompatBuffer(base64UrlDecode(credentialId));
+    const credentialIdBytes = base64UrlDecode(credentialId);
     const contractId = this.deps.deriveContractAddress(credentialIdBytes);
 
     const deployTx = await this.deps.buildDeployTransaction(
@@ -228,7 +228,7 @@ export class CredentialManager {
 
     try {
       const derivedContractId = this.deps.deriveContractAddress(
-        toCompatBuffer(base64UrlDecode(credentialId))
+        base64UrlDecode(credentialId)
       );
       await this.deps.rpc.getContractData(
         credential.contractId || derivedContractId,

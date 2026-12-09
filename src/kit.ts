@@ -1602,14 +1602,14 @@ export class SmartAccountKit {
    * wallet after the upgrade.
    *
    * @param newWasmHash - The new contract WASM hash (32-byte hash as hex string
-   *   or Buffer)
+   *   or Uint8Array)
    * @returns Assembled transaction that upgrades the contract when signed and sent
    * @throws {ValidationError} If the hash is not 32 bytes, is not accepted, or
    *   has no known digest scheme
    * @throws Error if not connected to a wallet
    */
   async upgrade(
-    newWasmHash: string | Buffer | Uint8Array
+    newWasmHash: string | Uint8Array
   ): Promise<Awaited<ReturnType<SmartAccountClient["upgrade"]>>> {
     const { wallet, contractId } = this.requireWallet();
     const wasmHash = assertUpgradeTarget(

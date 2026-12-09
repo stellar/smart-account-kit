@@ -1,9 +1,9 @@
 import type { Signer as ContractSigner } from "smart-account-kit-bindings";
 
 export interface WebAuthnSigData {
-  authenticator_data: Buffer;
-  client_data: Buffer;
-  signature: Buffer;
+  authenticator_data: Uint8Array;
+  client_data: Uint8Array;
+  signature: Uint8Array;
 }
 
 export interface SimpleThresholdAccountParams {

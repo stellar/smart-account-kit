@@ -15,7 +15,6 @@ import {
   bytesToHex,
   concatBytes,
   hexToBytes,
-  toCompatBuffer,
   utf8ToBytes,
 } from "./bytes.js";
 
@@ -179,19 +178,19 @@ export function stroopsToXlm(stroops: bigint | number): number {
  * The key_data format is: pubkey (65 bytes) + credentialId (variable bytes)
  *
  * @param publicKey - The 65-byte uncompressed secp256r1 public key
- * @param credentialId - The credential ID (as base64url string or Buffer)
- * @returns Concatenated key_data as Buffer
+ * @param credentialId - The credential ID (as base64url string or Uint8Array)
+ * @returns Concatenated key_data as Uint8Array
  */
 export function buildKeyData(
   publicKey: Uint8Array,
-  credentialId: string | Buffer | Uint8Array
-): Buffer {
+  credentialId: string | Uint8Array
+): Uint8Array {
   const credentialIdBytes =
     typeof credentialId === "string"
       ? base64UrlDecode(credentialId)
       : credentialId;
 
-  return toCompatBuffer(concatBytes(publicKey, credentialIdBytes));
+  return concatBytes(publicKey, credentialIdBytes);
 }
 
 // ============================================================================

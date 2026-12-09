@@ -34,7 +34,7 @@ function referenceLegacyAuthDigest(signaturePayload: Buffer, contextRuleIds: num
   const idsXdr = xdr.ScVal
     .scvVec(contextRuleIds.map((id) => xdr.ScVal.scvU32(id)))
     .toXdr();
-  return Buffer.from(hash(Buffer.concat([signaturePayload, idsXdr])));
+  return hash(Buffer.concat([signaturePayload, idsXdr]));
 }
 
 describe("buildLegacyAuthDigest", () => {
@@ -46,21 +46,21 @@ describe("buildLegacyAuthDigest", () => {
 
   it("pins golden digest vectors (regression guard for the Rust formula)", () => {
     const payload = Buffer.alloc(32, 7);
-    expect(buildLegacyAuthDigest(payload, [0, 5, 42]).toString("hex")).toBe(
+    expect(xdr.encodeBytes(buildLegacyAuthDigest(payload, [0, 5, 42]), "hex")).toBe(
       "5c00edbcad5ec543c2f3b7ad37ccf4878342d8e59c560fbe9256eba049668706"
     );
-    expect(buildLegacyAuthDigest(payload, []).toString("hex")).toBe(
+    expect(xdr.encodeBytes(buildLegacyAuthDigest(payload, []), "hex")).toBe(
       "0f0b7265fdbecfcb83f0ed792c9bfd1a03439eb289cd39767128e845e9437c6d"
     );
   });
 
   it("binds the context rule ids: different ids produce different digests", () => {
     const payload = Buffer.alloc(32, 1);
-    expect(buildLegacyAuthDigest(payload, [1]).toString("hex")).not.toBe(
-      buildLegacyAuthDigest(payload, [2]).toString("hex")
+    expect(xdr.encodeBytes(buildLegacyAuthDigest(payload, [1]), "hex")).not.toBe(
+      xdr.encodeBytes(buildLegacyAuthDigest(payload, [2]), "hex")
     );
-    expect(buildLegacyAuthDigest(payload, [1, 2]).toString("hex")).not.toBe(
-      buildLegacyAuthDigest(payload, [2, 1]).toString("hex")
+    expect(xdr.encodeBytes(buildLegacyAuthDigest(payload, [1, 2]), "hex")).not.toBe(
+      xdr.encodeBytes(buildLegacyAuthDigest(payload, [2, 1]), "hex")
     );
   });
 
@@ -105,7 +105,7 @@ describe("buildAuthDigestPreimage", () => {
     it(`matches the contract encoding and digest for ${vector.name}`, () => {
       const preimage = buildAuthDigestPreimage(account, vector.payload, vector.ids);
       expect(preimage.toXdr("hex")).toBe(vector.xdr);
-      expect(buildPreimageAuthDigest(preimage).toString("hex")).toBe(vector.digest);
+      expect(xdr.encodeBytes(buildPreimageAuthDigest(preimage), "hex")).toBe(vector.digest);
     });
   }
 
@@ -167,7 +167,7 @@ describe("computeEntryAuthDigest", () => {
     );
 
     const preimage = buildAuthDigestPreimage(contractId, signaturePayload, ids);
-    expect(authDigest).toEqual(Buffer.from(hash(preimage.toXdr())));
+    expect(authDigest).toEqual(hash(preimage.toXdr()));
     // Delegated signers authorize the struct itself, not its digest.
     expect(delegatedAuthArgs.map((arg) => arg.toXdr("hex"))).toEqual([
       preimage.toXdr("hex"),
@@ -228,10 +228,10 @@ describe("Ed25519Signer", () => {
     const signer = new Ed25519Signer(keypair, verifier);
     expect(signer.signer.tag).toBe("External");
     expect(signer.signer.values[0]).toBe(verifier);
-    const keyData = signer.signer.values[1] as Buffer;
+    const keyData = signer.signer.values[1];
     expect(keyData).toHaveLength(32);
-    expect(Buffer.from(keyData)).toEqual(Buffer.from(keypair.rawPublicKey()));
-    expect(signer.publicKey).toEqual(Buffer.from(keypair.rawPublicKey()));
+    expect(keyData).toEqual(new Uint8Array(keypair.rawPublicKey()));
+    expect(signer.publicKey).toEqual(new Uint8Array(keypair.rawPublicKey()));
     expect(signer.address).toBe(keypair.publicKey());
     expect(signer.verifier).toBe(verifier);
   });
@@ -465,7 +465,7 @@ describe("signAuthEntryWithSigners", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toHaveLength(32);
     const payload = readAuthPayload(getAddressCredentials(signed.credentials).signature);
-    expect(Array.from(payload.signers.values())[0]).toEqual(Buffer.alloc(64, 9));
+    expect(Array.from(payload.signers.values())[0]).toEqual(new Uint8Array(64).fill(9));
   });
   it("signs the preimage-v1 digest for a v0.8.0 wallet", async () => {
     const entry = makeAddressAuthEntry(contractId);

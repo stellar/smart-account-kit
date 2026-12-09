@@ -738,8 +738,8 @@ describe("MultiSignerManager", () => {
       .find(([signer]) => signersEqual(signer, walletSigner))?.[1];
 
     expect(authPayload.context_rule_ids).toEqual([12]);
-    expect(passkeySignature).toEqual(Buffer.from("aa", "hex"));
-    expect(walletSignature).toEqual(Buffer.alloc(0));
+    expect(passkeySignature).toEqual(xdr.decodeBytes("aa", "hex"));
+    expect(walletSignature).toEqual(new Uint8Array(0));
   });
 });
 
@@ -843,19 +843,19 @@ describe("MultiSignerManager authorization digest schemes", () => {
     it(`signs Ed25519 signers over the ${scheme} digest`, async () => {
       const deps = makeDeps();
       const contractId = deps.getContractId();
-      const ed25519Key = Buffer.alloc(32, 0x42);
+      const ed25519Key = new Uint8Array(32).fill(0x42);
       const ed25519Signer: ContractSigner = {
         tag: "External",
         values: [makeContract(70), ed25519Key],
       };
       prepareSubmission(deps, scheme);
       deps.externalSigners.canSignEd25519.mockReturnValue(true);
-      deps.externalSigners.signEd25519Digest.mockReturnValue(Buffer.alloc(64, 1));
+      deps.externalSigners.signEd25519Digest.mockReturnValue(new Uint8Array(64).fill(1));
       const manager = new MultiSignerManager(deps);
 
       const result = await manager.operation(
         pingOperation([makeAddressAuthEntry(contractId)]),
-        [{ signer: ed25519Signer, type: "ed25519", ed25519PublicKey: ed25519Key.toString("hex") }],
+        [{ signer: ed25519Signer, type: "ed25519", ed25519PublicKey: xdr.encodeBytes(ed25519Key, "hex") }],
         {}
       );
 

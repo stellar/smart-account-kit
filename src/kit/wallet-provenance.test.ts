@@ -37,8 +37,8 @@ function externalSigner(publicKey: Uint8Array, credential = CREDENTIAL_BYTES) {
     tag: "External" as const,
     values: [
       VERIFIER,
-      Buffer.concat([Buffer.from(publicKey), credential]),
-    ] as [string, Buffer],
+      new Uint8Array(Buffer.concat([Buffer.from(publicKey), credential])),
+    ] as [string, Uint8Array],
   };
 }
 

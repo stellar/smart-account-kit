@@ -50,14 +50,13 @@ import {
 import { toAuthEntry, type AuthEntryInput } from "./kit/auth-entry-input.js";
 import { SmartAccountErrorCode, ValidationError } from "./errors.js";
 import { ED25519_PUBLIC_KEY_SIZE, ED25519_SIGNATURE_SIZE } from "./constants.js";
-import { toCompatBuffer } from "./bytes.js";
 
 /** The digest material every signer on one auth entry commits to. */
 export interface EntryAuthDigest {
   /** The host `signature_payload` passed to `__check_auth`. */
-  signaturePayload: Buffer;
+  signaturePayload: Uint8Array;
   /** The 32-byte digest that External signers sign. */
-  authDigest: Buffer;
+  authDigest: Uint8Array;
   /** The `__check_auth` arguments that Delegated signers authorize. */
   delegatedAuthArgs: xdr.ScVal[];
 }
@@ -131,7 +130,7 @@ export interface AuthDigestSigner {
   /**
    * Produce the AuthPayload signature bytes for a 32-byte auth digest.
    */
-  signAuthDigest(authDigest: Buffer): Promise<Buffer> | Buffer;
+  signAuthDigest(authDigest: Uint8Array): Promise<Uint8Array> | Uint8Array;
 }
 
 /**
@@ -147,7 +146,7 @@ export class Ed25519Signer implements AuthDigestSigner {
   private readonly verifierAddress: string;
 
   constructor(keypair: Keypair, ed25519VerifierAddress: string) {
-    const publicKey = toCompatBuffer(keypair.rawPublicKey());
+    const publicKey = new Uint8Array(keypair.rawPublicKey());
     if (publicKey.length !== ED25519_PUBLIC_KEY_SIZE) {
       throw new ValidationError(
         `Ed25519 public key must be ${ED25519_PUBLIC_KEY_SIZE} bytes`,
@@ -181,8 +180,8 @@ export class Ed25519Signer implements AuthDigestSigner {
   }
 
   /** The 32-byte Ed25519 public key (= the External signer's key data). */
-  get publicKey(): Buffer {
-    return toCompatBuffer(this.keypair.rawPublicKey());
+  get publicKey(): Uint8Array {
+    return new Uint8Array(this.keypair.rawPublicKey());
   }
 
   /** The G-address form of this signer's public key. */
@@ -199,7 +198,7 @@ export class Ed25519Signer implements AuthDigestSigner {
    * Sign the raw 32-byte auth digest, returning the 64-byte Ed25519 signature
    * that the on-chain verifier reads as `BytesN<64>`.
    */
-  signAuthDigest(authDigest: Buffer): Buffer {
+  signAuthDigest(authDigest: Uint8Array): Uint8Array {
     const signature = this.keypair.sign(authDigest);
     if (signature.length !== ED25519_SIGNATURE_SIZE) {
       // The on-chain verifier reads sig_data as BytesN<64>; a wrong length would
@@ -210,7 +209,7 @@ export class Ed25519Signer implements AuthDigestSigner {
         { actualLength: signature.length }
       );
     }
-    return toCompatBuffer(signature);
+    return new Uint8Array(signature);
   }
 }
 
@@ -396,7 +395,7 @@ export async function signAuthEntryWithSigners(
 
   for (const signer of signers) {
     const signatureBytes = await signer.signAuthDigest(authDigest);
-    upsertAuthPayloadSigner(authPayload, signer.signer, toCompatBuffer(signatureBytes));
+    upsertAuthPayloadSigner(authPayload, signer.signer, new Uint8Array(signatureBytes));
   }
 
   authPayload.context_rule_ids = [...contextRuleIds];

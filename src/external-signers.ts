@@ -218,7 +218,7 @@ export class ExternalSignerManager {
    * @returns The matching {@link Ed25519Signer}, or `undefined`
    * @internal
    */
-  getEd25519Signer(keyData: Uint8Array | Buffer): Ed25519Signer | undefined {
+  getEd25519Signer(keyData: Uint8Array): Ed25519Signer | undefined {
     return this.ed25519Signers.get(bytesToHex(keyData));
   }
 
@@ -228,7 +228,7 @@ export class ExternalSignerManager {
    * @param keyData - The 32-byte Ed25519 public key
    * @internal
    */
-  canSignEd25519(keyData: Uint8Array | Buffer): boolean {
+  canSignEd25519(keyData: Uint8Array): boolean {
     return this.ed25519Signers.has(bytesToHex(keyData));
   }
 
@@ -241,7 +241,7 @@ export class ExternalSignerManager {
    * @throws {SignerNotFoundError} If no Ed25519 signer matches the key data
    * @internal
    */
-  signEd25519Digest(keyData: Uint8Array | Buffer, authDigest: Buffer): Buffer {
+  signEd25519Digest(keyData: Uint8Array, authDigest: Uint8Array): Uint8Array {
     const signer = this.getEd25519Signer(keyData);
     if (!signer) {
       throw new SignerNotFoundError(

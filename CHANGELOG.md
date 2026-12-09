@@ -2,6 +2,13 @@
 
 All reviews in this changelog are internal engineering reviews unless a linked report states otherwise.
 
+## Unreleased
+
+### Breaking changes
+
+- Migrated all remaining public `Buffer` types and outputs to `Uint8Array` and removed the `0.11.x` `toCompatBuffer()` compatibility shim (#48): `EntryAuthDigest` (`signaturePayload`, `authDigest`), `AuthDigestSigner.signAuthDigest`, `Ed25519Signer.publicKey`, `Ed25519Signer.signAuthDigest`, `ExternalSignerManager.signEd25519Digest`, `WebAuthnSigData`, `MemoryStorage`, and builder/kit inputs (`upgrade`, `createExternalSigner`, `createWebAuthnSigner`, `createEd25519Signer`, `createCreateContractContext`, `validateExternalKeySize`). `smart-account-kit` now emits zero `Buffer` references in compiled JS and `.d.ts` declarations (`tsconfig.json` uses `"types": []`).
+  - **Migration note:** Custom `AuthDigestSigner` implementations whose `signAuthDigest(authDigest)` previously called `Buffer`-only methods such as `.toString("hex")` or `.equals(...)` must switch to `Uint8Array` helpers (e.g., `xdr.encodeBytes(authDigest, "hex")` from `@stellar/stellar-sdk`); TypeScript method parameter bivariance will not flag a `Buffer` parameter annotation automatically, and `Uint8Array#toString("hex")` returns comma-separated decimal bytes.
+
 ## 0.11.1 — 2026-12-09
 
 This release keeps `smart-account-kit-bindings@0.6.0` unchanged.

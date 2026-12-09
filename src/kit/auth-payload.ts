@@ -18,7 +18,6 @@ import {
   bytesEqual,
   compareBytes,
   concatBytes,
-  toCompatBuffer,
   utf8ToBytes,
 } from "../bytes.js";
 
@@ -189,10 +188,8 @@ export function buildSignaturePayload(
   networkPassphrase: string,
   entry: xdr.SorobanAuthorizationEntry,
   expiration: number
-): Buffer {
-  return toCompatBuffer(
-    hash(buildSignaturePreimage(networkPassphrase, entry, expiration).toXdr())
-  );
+): Uint8Array {
+  return hash(buildSignaturePreimage(networkPassphrase, entry, expiration).toXdr());
 }
 
 export function buildSignaturePreimage(
@@ -319,12 +316,12 @@ export function createAddressCredentials(
 export function buildLegacyAuthDigest(
   signaturePayload: Uint8Array,
   contextRuleIds: number[]
-): Buffer {
+): Uint8Array {
   const ruleIdsXdr = xdr.ScVal.scvVec(
     contextRuleIds.map((contextRuleId) => xdr.ScVal.scvU32(contextRuleId))
   ).toXdr();
 
-  return toCompatBuffer(hash(concatBytes(signaturePayload, ruleIdsXdr)));
+  return hash(concatBytes(signaturePayload, ruleIdsXdr));
 }
 
 /**
@@ -361,32 +358,30 @@ export function buildAuthDigestPreimage(
 }
 
 /** The `preimage-v1` digest: `sha256(preimage.toXdr())`. */
-export function buildPreimageAuthDigest(preimage: xdr.ScVal): Buffer {
-  return toCompatBuffer(hash(preimage.toXdr()));
+export function buildPreimageAuthDigest(preimage: xdr.ScVal): Uint8Array {
+  return hash(preimage.toXdr());
 }
 
-export function buildWebAuthnSignatureBytes(sigData: WebAuthnSigData): Buffer {
-  return toCompatBuffer(
-    xdr.ScVal.scvMap([
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("authenticator_data"),
-        val: xdr.ScVal.scvBytes(sigData.authenticator_data),
-      }),
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("client_data"),
-        val: xdr.ScVal.scvBytes(sigData.client_data),
-      }),
-      new xdr.ScMapEntry({
-        key: xdr.ScVal.scvSymbol("signature"),
-        val: xdr.ScVal.scvBytes(sigData.signature),
-      }),
-    ]).toXdr()
-  );
+export function buildWebAuthnSignatureBytes(sigData: WebAuthnSigData): Uint8Array {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("authenticator_data"),
+      val: xdr.ScVal.scvBytes(sigData.authenticator_data),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("client_data"),
+      val: xdr.ScVal.scvBytes(sigData.client_data),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol("signature"),
+      val: xdr.ScVal.scvBytes(sigData.signature),
+    }),
+  ]).toXdr();
 }
 
 export function buildAddressSignatureScVal(
-  publicKeyBytes: Uint8Array | Buffer,
-  signatureBytes: Uint8Array | Buffer
+  publicKeyBytes: Uint8Array,
+  signatureBytes: Uint8Array
 ): xdr.ScVal {
   return xdr.ScVal.scvVec([
     xdr.ScVal.scvMap([
@@ -454,7 +449,7 @@ export function readAuthPayload(signature: xdr.ScVal): AuthPayload {
           throw new Error("AuthPayload.signers contains a non-bytes signature value");
         }
 
-        payload.signers.set(signer, toCompatBuffer(signerValue.bytes.toBytes()));
+        payload.signers.set(signer, new Uint8Array(signerValue.bytes.toBytes()));
       }
     }
   }
@@ -661,7 +656,7 @@ export function parseSignerScVal(value: xdr.ScVal): ContractSigner {
       tag: "External",
       values: [
         scAddressToString(items[1].address, "External signer verifier address"),
-        toCompatBuffer(items[2].bytes.toBytes()),
+        new Uint8Array(items[2].bytes.toBytes()),
       ],
     };
   }

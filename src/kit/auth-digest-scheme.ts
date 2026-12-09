@@ -26,7 +26,7 @@ import {
   WalletCodeNotAcceptedError,
 } from "../errors.js";
 import { normalizeHashHex, readInstanceWasmHash } from "../utils.js";
-import { bytesToHex, hexToBytes, toCompatBuffer } from "../bytes.js";
+import { bytesToHex, hexToBytes } from "../bytes.js";
 
 export type AuthDigestScheme = "legacy-concat" | "preimage-v1";
 
@@ -86,8 +86,8 @@ export interface UpgradeTargetPolicy {
 /** Validate upgrade targets before building or signing an upgrade. */
 export function assertUpgradeTarget(
   policy: UpgradeTargetPolicy,
-  newWasmHash: string | Buffer | Uint8Array
-): Buffer {
+  newWasmHash: string | Uint8Array
+): Uint8Array {
   let wasmHash: Uint8Array;
   if (typeof newWasmHash === "string") {
     try {
@@ -118,7 +118,7 @@ export function assertUpgradeTarget(
     );
   }
   assertKnownAuthDigestScheme(policy.authDigestSchemes, targetHash, "newWasmHash");
-  return toCompatBuffer(wasmHash);
+  return wasmHash;
 }
 
 export function isAuthDigestScheme(value: unknown): value is AuthDigestScheme {

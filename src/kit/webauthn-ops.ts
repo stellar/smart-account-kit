@@ -5,7 +5,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
 import { rpc, xdr } from "@stellar/stellar-sdk";
-import { base64UrlDecode, base64UrlEncode, toCompatBuffer } from "../bytes.js";
+import { base64UrlDecode, base64UrlEncode } from "../bytes.js";
 import type { StorageAdapter } from "../types.js";
 import type {
   Client as SmartAccountClient,
@@ -234,9 +234,9 @@ export async function signAuthEntry(
   const compactedSignature = compactSignature(rawSignature);
 
   const webAuthnSigData: WebAuthnSigData = {
-    authenticator_data: toCompatBuffer(base64UrlDecode(authResponse.response.authenticatorData)),
-    client_data: toCompatBuffer(base64UrlDecode(authResponse.response.clientDataJSON)),
-    signature: toCompatBuffer(compactedSignature),
+    authenticator_data: base64UrlDecode(authResponse.response.authenticatorData),
+    client_data: base64UrlDecode(authResponse.response.clientDataJSON),
+    signature: compactedSignature,
   };
 
   authPayload.context_rule_ids = contextRuleIds;

@@ -95,9 +95,11 @@ export class SmartAccountError extends Error {
     this.cause = options?.cause;
 
     // Maintain proper stack trace in V8 environments
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, SmartAccountError);
-    }
+    (
+      Error as ErrorConstructor & {
+        captureStackTrace?(targetObject: object, constructorOpt?: Function): void;
+      }
+    ).captureStackTrace?.(this, SmartAccountError);
   }
 
   /**

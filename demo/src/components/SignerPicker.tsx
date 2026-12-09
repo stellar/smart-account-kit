@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Buffer } from "buffer";
+import { xdr } from "@stellar/stellar-sdk";
 import type { Signer } from "smart-account-kit-bindings";
 import type { SelectedSigner } from "smart-account-kit";
 import {
@@ -42,7 +42,7 @@ interface SignerPickerProps {
 
 /** Hex-encode an External signer's 32-byte Ed25519 key data. */
 function ed25519KeyHex(signer: Signer): string {
-  return Buffer.from(signer.values[1] as Buffer).toString("hex");
+  return xdr.encodeBytes(signer.values[1] as Uint8Array, "hex");
 }
 
 /**
@@ -109,7 +109,7 @@ export function SignerPicker({
   const ed25519Signers = availableSigners.filter((s) => {
     if (s.tag !== "External") return false;
     if (getCredentialIdFromSigner(s) !== null) return false;
-    const keyData = s.values[1] as Buffer;
+    const keyData = s.values[1];
     return keyData?.length === 32;
   });
 

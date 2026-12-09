@@ -33,7 +33,6 @@ import {
   base64Decode,
   bytesToHex,
   hexToBytes,
-  toCompatBuffer,
   utf8ToBytes,
 } from "../bytes.js";
 import {
@@ -445,7 +444,7 @@ export class MultiSignerManager {
         for (const ed25519Signer of ed25519Signers) {
           if (!ed25519Signer.ed25519PublicKey || !ed25519Signer.signer) continue;
           const signatureBytes = this.deps.externalSigners.signEd25519Digest(
-            toCompatBuffer(hexToBytes(ed25519Signer.ed25519PublicKey)),
+            hexToBytes(ed25519Signer.ed25519PublicKey),
             authDigest
           );
           upsertAuthPayloadSigner(
@@ -459,7 +458,7 @@ export class MultiSignerManager {
         // a separate nested require_auth entry created below.
         for (const walletSigner of walletSigners) {
           if (!walletSigner.walletAddress) continue;
-          upsertAuthPayloadSigner(authPayload, walletSigner.signer as ContractSigner, toCompatBuffer(new Uint8Array(0)));
+          upsertAuthPayloadSigner(authPayload, walletSigner.signer as ContractSigner, new Uint8Array(0));
         }
         signedEntry = withUpdatedAddressCredentials(signedEntry, {
           signatureExpirationLedger: expiration,

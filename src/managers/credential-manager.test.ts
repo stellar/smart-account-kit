@@ -347,7 +347,7 @@ describe("CredentialManager", () => {
     // Regression: deploy() must honor its policies option (previously dropped by
     // the dependency wiring, silently deploying with no constructor policies).
     expect(deps.buildDeployTransaction).toHaveBeenCalledWith(
-      expect.any(Buffer),
+      expect.any(Uint8Array),
       credential.publicKey,
       policies
     );
@@ -394,7 +394,7 @@ describe("CredentialManager", () => {
   it("keeps a secondary credential during syncAll", async () => {
     const credential = {
       credentialId: base64UrlEncode("secondary-credential"),
-      publicKey: Buffer.alloc(65, 1),
+      publicKey: new Uint8Array(65).fill(1),
       contractId: "CPARENT",
       createdAt: 1,
       isPrimary: false,

@@ -9,7 +9,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { base64UrlEncode, bytesEqual, bytesToHex, toCompatBuffer } from "../bytes.js";
+import { base64UrlEncode, bytesEqual, bytesToHex } from "../bytes.js";
 import type {
   ContextRule,
   ContextRuleType,
@@ -597,7 +597,7 @@ function extractCreateContractContextType(
     case "contractExecutableWasm":
       return {
         tag: "CreateContract",
-        values: [toCompatBuffer(executable.wasmHash.toBytes())],
+        values: [new Uint8Array(executable.wasmHash.toBytes())],
       };
     case "contractExecutableExternalRef": {
       const ref = executable.externalRef;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   base64Decode,
   base64UrlDecode,
@@ -9,15 +9,11 @@ import {
   compareBytes,
   concatBytes,
   hexToBytes,
-  toCompatBuffer,
   utf8ByteLength,
   utf8ToBytes,
 } from "./bytes.js";
 
 describe("bytes helpers", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   describe("base64url / base64", () => {
     it("encodes bytes and UTF-8 strings identically to Node Buffer base64url", () => {
@@ -124,26 +120,7 @@ describe("bytes helpers", () => {
     });
   });
 
-  describe("toCompatBuffer", () => {
-    it("returns a fresh Buffer when globalThis.Buffer exists", () => {
-      const src = new Uint8Array([1, 2, 3]);
-      const result = toCompatBuffer(src);
-      expect(Buffer.isBuffer(result)).toBe(true);
-      expect(result.toString("hex")).toBe("010203");
-      src[0] = 99;
-      expect(result[0]).toBe(1);
-    });
-
-    it("returns a fresh Uint8Array copy when globalThis.Buffer is undefined", () => {
-      vi.stubGlobal("Buffer", undefined);
-      const src = new Uint8Array([1, 2, 3]);
-      const result = toCompatBuffer(src);
-      expect(result).toBeInstanceOf(Uint8Array);
-      expect(Array.from(result)).toEqual([1, 2, 3]);
-      src[0] = 99;
-      expect(result[0]).toBe(1);
-    });
-
+  describe("views and large inputs", () => {
     it("handles non-zero byteOffset views and large inputs cleanly", () => {
       const backing = new Uint8Array(12);
       for (let i = 0; i < backing.length; i += 1) backing[i] = i + 1;
@@ -151,15 +128,8 @@ describe("bytes helpers", () => {
 
       expect(bytesToHex(slice)).toBe("0405060708");
       expect(base64UrlEncode(slice)).toBe(Buffer.from(slice).toString("base64url"));
-      expect(toCompatBuffer(slice)).toEqual(Buffer.from([4, 5, 6, 7, 8]));
       expect(bytesEqual(slice, new Uint8Array([4, 5, 6, 7, 8]))).toBe(true);
       expect(compareBytes(slice, new Uint8Array([4, 5, 6, 7, 9]))).toBe(-1);
-
-      vi.stubGlobal("Buffer", undefined);
-      const copied = toCompatBuffer(slice);
-      expect(Array.from(copied)).toEqual([4, 5, 6, 7, 8]);
-      backing[3] = 0xff;
-      expect(copied[0]).toBe(4);
 
       const large = new Uint8Array(65_536);
       for (let i = 0; i < large.length; i += 1) large[i] = i & 0xff;
