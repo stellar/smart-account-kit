@@ -152,7 +152,7 @@ The helper attaches to the current page target over Chrome DevTools Protocol, ke
 demo/
 ├── src/
 │   ├── App.tsx           # Slim orchestrator: wires hooks to panels
-│   ├── main.tsx          # Entry point with Buffer polyfill
+│   ├── main.tsx          # Entry point (loads wallet-kit polyfill)
 │   ├── config.ts         # CONFIG + KNOWN_POLICIES + storage-name helper
 │   ├── types.ts          # Shared UI types (LogEntry, LogFn)
 │   ├── constants.ts      # UI constants

@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import type { Buffer } from "buffer";
 import type { ContextRule } from "smart-account-kit-bindings";
 import { CONFIG, KNOWN_POLICIES, RECOGNIZED_POLICIES } from "./config";
 import { useLog } from "./hooks/useLog";
@@ -188,7 +187,7 @@ function App() {
           kit
             ? (signer) =>
                 signer.tag === "External" &&
-                kit.externalSigners.canSignEd25519(signer.values[1] as Buffer)
+                kit.externalSigners.canSignEd25519(signer.values[1])
             : undefined
         }
       />

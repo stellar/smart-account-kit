@@ -220,12 +220,16 @@ describe("wallet-ops", () => {
       contractId: DERIVED_CONTRACT_ID,
       credentialId,
     });
-    expect(storage.saveSession).toHaveBeenCalledWith({
-      contractId: DERIVED_CONTRACT_ID,
-      credentialId,
-      connectedAt: 2_000,
-      expiresAt: 7_000,
-    });
+    expect(storage.saveSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contractId: DERIVED_CONTRACT_ID,
+        credentialId,
+        connectedAt: 2_000,
+        expiresAt: 7_000,
+        provenanceMode: "deployer",
+        networkId: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+    );
   });
 
   it("does not connect when automatic deployment fails", async () => {

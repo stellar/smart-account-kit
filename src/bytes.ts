@@ -1,10 +1,9 @@
 /**
  * Runtime-neutral byte encoding and manipulation helpers.
  *
- * All SDK internals operate on `Uint8Array` and standard Web APIs so the
- * package runs in browsers, Cloudflare Workers, and Node without requiring a
- * global `Buffer` polyfill. Public APIs that still declare `Buffer` in 0.11.x
- * wrap their returned bytes through {@link toCompatBuffer}.
+ * All SDK internals and public byte APIs operate on `Uint8Array` and standard
+ * Web APIs so the package runs in browsers, Cloudflare Workers, and Node
+ * without requiring Node globals or polyfills.
  *
  * @internal
  */
@@ -38,27 +37,12 @@ const BASE64_DECODE_TABLE = (() => {
   return table;
 })();
 
-/**
- * Wrap bytes in a Node/polyfilled `Buffer` when `globalThis.Buffer` exists, or
- * return a fresh `Uint8Array` copy when running without a global `Buffer`.
- *
- * Keeps 0.11.x public return and callback contracts intact on Node and
- * polyfilled browsers while avoiding `ReferenceError: Buffer is not defined` in
- * unpolyfilled browser environments.
- */
-export function toCompatBuffer(bytes: Uint8Array): Buffer {
-  if (typeof globalThis.Buffer === "function") {
-    return globalThis.Buffer.from(bytes);
-  }
-  return new Uint8Array(bytes) as unknown as Buffer;
-}
-
 /** Encode a UTF-8 string into bytes. */
 export function utf8ToBytes(value: string): Uint8Array {
   return textEncoder.encode(value);
 }
 
-/** Count UTF-8 bytes of a string without relying on `Buffer.byteLength`. */
+/** Count UTF-8 bytes of a string. */
 export function utf8ByteLength(value: string): number {
   return textEncoder.encode(value).byteLength;
 }
@@ -67,8 +51,7 @@ export function utf8ByteLength(value: string): number {
  * Decode UTF-8 bytes strictly without stripping a leading BOM.
  *
  * Rejects malformed UTF-8 sequences and preserves a leading U+FEFF so JSON
- * parsing matches Node's `Buffer#toString("utf8")` rejection of BOM-prefixed
- * `clientDataJSON`.
+ * parsing rejects BOM-prefixed `clientDataJSON`.
  */
 export function bytesToUtf8Strict(bytes: Uint8Array): string {
   return textDecoderStrict.decode(bytes);
@@ -126,7 +109,7 @@ export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * Unsigned lexicographic comparison of two byte sequences (shorter prefix sorts
- * first), matching `Buffer.compare` and Rust slice `Ord`.
+ * first), matching Rust slice `Ord`.
  */
 export function compareBytes(a: Uint8Array, b: Uint8Array): number {
   const len = Math.min(a.length, b.length);
@@ -181,11 +164,9 @@ export function base64UrlEncode(input: Uint8Array | string): string {
 /**
  * Decode unpadded base64url, padded base64url, or standard base64 into bytes.
  *
- * Matches the byte output of Node's `Buffer.from(..., "base64")` /
- * `base64url.toBuffer(...)` (accepting `-`/`_` and `+`/`/`, stopping at `=`,
- * ignoring non-base64 characters, and ignoring a lone trailing sextet) so
- * derived contract addresses and credential IDs stay byte-for-byte identical
- * to 0.11.0 without requiring a global `Buffer`.
+ * Permissive (accepts `-`/`_` and `+`/`/`, stops at `=`, ignores non-base64
+ * characters and a lone trailing sextet) so legacy deployer contract addresses
+ * and credential IDs decode byte-for-byte identically across releases.
  */
 export function base64UrlDecode(input: string): Uint8Array {
   if (input.length === 0) return new Uint8Array(0);
@@ -240,9 +221,24 @@ export function base64UrlDecode(input: string): Uint8Array {
 }
 
 /**
- * Decode standard or URL-safe base64 into bytes, matching Node's
- * `Buffer.from(str, "base64")`.
+ * Decode standard or URL-safe base64 into bytes.
  */
 export function base64Decode(input: string): Uint8Array {
   return base64UrlDecode(input);
+}
+
+/**
+ * Strictly decode canonical, unpadded RFC 4648 base64url into an owned `Uint8Array`.
+ *
+ * Rejects non-base64url characters (including `+`, `/`, `=`, whitespace),
+ * impossible lengths (`length % 4 === 1`), and non-canonical trailing bits
+ * where `base64UrlEncode(decoded) !== input`.
+ */
+export function base64UrlDecodeStrict(input: string): Uint8Array | undefined {
+  if (input.length === 0) return new Uint8Array(0);
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) return undefined;
+  if (input.length % 4 === 1) return undefined;
+  const decoded = base64UrlDecode(input);
+  if (base64UrlEncode(decoded) !== input) return undefined;
+  return decoded;
 }

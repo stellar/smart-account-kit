@@ -36,7 +36,7 @@ describe("buildWebAuthnSignatureBytes", () => {
       client_data: Buffer.alloc(4, 2),
       signature: Buffer.alloc(64, 3),
     });
-    expect(bytes.toString("hex")).toBe(
+    expect(xdr.encodeBytes(bytes, "hex")).toBe(
       "0000001100000001000000030000000f0000001261757468656e74696361746f725f6461746100000000000d00000004010101010000000f0000000b636c69656e745f64617461000000000d00000004020202020000000f000000097369676e61747572650000000000000d0000004003030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303"
     );
   });
@@ -327,7 +327,7 @@ describe("auth-payload", () => {
 
     const [decodedSigner, decodedSignature] = Array.from(decoded.signers.entries())[0];
     expect(decodedSigner).toEqual(signer);
-    expect(decodedSignature).toEqual(Buffer.from("deadbeef", "hex"));
+    expect(decodedSignature).toEqual(xdr.decodeBytes("deadbeef", "hex"));
   });
 
   it("replaces an existing signer entry instead of duplicating it", () => {
@@ -351,15 +351,13 @@ describe("auth-payload", () => {
     const digestA = buildLegacyAuthDigest(signaturePayload, [1]);
     const digestB = buildLegacyAuthDigest(signaturePayload, [2]);
 
-    expect(digestA.equals(digestB)).toBe(false);
+    expect(xdr.encodeBytes(digestA, "hex")).not.toBe(xdr.encodeBytes(digestB, "hex"));
 
-    const expected = Buffer.from(
-      hash(
-        Buffer.concat([
-          signaturePayload,
-          xdr.ScVal.scvVec([xdr.ScVal.scvU32(1)]).toXdr(),
-        ])
-      )
+    const expected = hash(
+      Buffer.concat([
+        signaturePayload,
+        xdr.ScVal.scvVec([xdr.ScVal.scvU32(1)]).toXdr(),
+      ])
     );
     expect(digestA).toEqual(expected);
   });

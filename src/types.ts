@@ -47,6 +47,99 @@ export interface StoredSession {
 
   /** Unix timestamp when the session expires (optional) */
   expiresAt?: number;
+
+  /** Provenance mode that established this session (omitted in legacy deployer sessions). */
+  provenanceMode?: "deployer" | "factory";
+
+  /** Lowercase hex SHA-256 of the network passphrase that established this session. */
+  networkId?: string;
+}
+
+/**
+ * Configuration for one immutable wallet factory contract (experimental).
+ *
+ * Requires explicit per-factory pins (`factoryWasmHash` and `accountWasmHash`)
+ * audited once via `verifyFactoryBirth()`. The current profile supports
+ * immutable 2-arg `(signers, policies)` constructor-args factories storing
+ * their pinned account WASM hash as the sole `Symbol("wasm")` instance entry.
+ */
+export interface WalletFactoryConfig {
+  /** Factory contract address (`C...`). */
+  readonly address: string;
+
+  /** Audited lowercase 32-byte hex WASM hash of the immutable factory binary. */
+  readonly factoryWasmHash: string;
+
+  /**
+   * Expected 32-byte hex account WASM hash pinned by this factory's constructor.
+   * Must also be present in `acceptedBirthWasmHashes`.
+   */
+  readonly accountWasmHash: string;
+
+  /** Optional human-readable label echoed in candidate metadata (e.g., `"v0.8.0"`). */
+  readonly label?: string;
+}
+
+/**
+ * Scoped local birth and approval descriptor for a factory-deployed wallet.
+ *
+ * Stored alongside `StoredCredential.isPrimary`, `contextRuleId`, and
+ * `associationVerified`. On every restore the kit re-derives the wallet address
+ * from `(factoryId, primaryCredentialId, primaryPublicKeyHex)` under its active
+ * `networkPassphrase` and `webauthnVerifierAddress` and verifies the factory
+ * instance live.
+ */
+export interface StoredFactoryApproval {
+  /** Immutable factory contract address (`C...`). */
+  readonly factoryId: string;
+  /** Lowercase hex WASM hash of the immutable factory binary. */
+  readonly factoryWasmHash: string;
+  /** Lowercase hex account WASM hash pinned by the factory (wallet birth code). */
+  readonly accountWasmHash: string;
+  /** Canonical base64url credential ID of the wallet's birth primary passkey. */
+  readonly primaryCredentialId: string;
+  /** Lowercase hex of the 65-byte uncompressed P-256 public key of the birth primary passkey. */
+  readonly primaryPublicKeyHex: string;
+  /** WebAuthn Relying Party ID under which this device approved the wallet. */
+  readonly rpId: string;
+}
+
+/**
+ * Discovery metadata for one factory-derived wallet candidate returned on
+ * `WalletAmbiguousError`.
+ */
+export interface WalletCandidateSummary {
+  readonly contractId: string;
+  readonly provenance: "factory";
+  readonly factory: string;
+  readonly factoryLabel?: string;
+  readonly factoryWasmHash: string;
+  /** Account WASM hash pinned by the factory (the wallet's immutable birth code). */
+  readonly birthWasmHash: string;
+  /** Current executable WASM hash of the wallet instance, or undefined if non-WASM. */
+  readonly currentWasmHash?: string;
+  /** Whether `currentWasmHash` is in the kit's `acceptedWasmHashes`. */
+  readonly codeAccepted: boolean;
+  /** Lowercase hex of the 65-byte uncompressed P-256 public key that derived this candidate. */
+  readonly publicKey: string;
+  /** True when the wallet's contract instance entry is archived (`liveUntilLedgerSeq === 0` or `< latestLedger`). */
+  readonly archived: boolean;
+  /** Last modification ledger of the wallet's instance entry (a display hint, not a creation proof). */
+  readonly lastModifiedLedger: number;
+}
+
+/**
+ * Options for `kit.connectWallet(...)`.
+ */
+export interface ConnectWalletOptions {
+  /** Use specific credential ID */
+  credentialId?: string;
+  /** Use specific contract ID */
+  contractId?: string;
+  /** Ignore stored session, always prompt user */
+  fresh?: boolean;
+  /** Prompt user if no stored session (default: false) */
+  prompt?: boolean;
 }
 
 /**
@@ -121,6 +214,13 @@ export interface StoredCredential {
 
   /** A secondary association created from a wallet with verified birth. */
   associationVerified?: boolean;
+
+  /**
+   * Scoped factory-mode birth and device approval record.
+   * Present only for wallets verified through configured immutable wallet factories;
+   * per-wallet `creationTransactionHash` and `creationLedger` are intentionally omitted.
+   */
+  factoryApproval?: StoredFactoryApproval;
 }
 
 // ============================================================================
@@ -347,6 +447,22 @@ export interface SmartAccountConfig {
    * ```
    */
   relayerUrl?: string;
+
+  /**
+   * Experimental: enable connect-only immutable wallet-factory mode for the
+   * listed factory deployments.
+   *
+   * Each entry explicitly pins `{ address, factoryWasmHash, accountWasmHash }`
+   * for an immutable factory storing its pinned account WASM hash as the sole
+   * `Symbol("wasm")` instance entry and salting wallets via
+   * `sha256(xdr(ScVec([ScVec([External(verifier, pk65 || rawCredId)]), ScMap([])])))`.
+   * Verify each factory's own `CreateContractV2` birth transaction once with
+   * `verifyFactoryBirth()` before pinning its descriptor.
+   *
+   * Passing an empty array `[]` throws `ValidationError` (`INVALID_CONFIG`)
+   * instead of silently falling back to deployer mode.
+   */
+  walletFactories?: readonly WalletFactoryConfig[];
 }
 
 

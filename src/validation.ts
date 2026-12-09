@@ -49,7 +49,7 @@ export function validateContextRuleName(name: string): void {
  *
  * @throws {ValidationError} If the key data exceeds the byte limit
  */
-export function validateExternalKeySize(keyData: Uint8Array | Buffer): void {
+export function validateExternalKeySize(keyData: Uint8Array): void {
   if (keyData.length > MAX_EXTERNAL_KEY_SIZE) {
     throw new ValidationError(
       `External signer key data must be at most ${MAX_EXTERNAL_KEY_SIZE} bytes (got ${keyData.length})`,

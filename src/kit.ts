@@ -33,6 +33,7 @@ import type {
   SmartAccountConfig,
   StorageAdapter,
   CreateWalletResult,
+  ConnectWalletOptions,
   ConnectWalletResult,
   TransactionResult,
   SubmissionOptions,
@@ -158,8 +159,15 @@ import {
   findWebAuthnSignerForCredential,
   listContextRules,
   readContextRule,
+  readContextRuleWithLedger,
   resolveContextRuleIdsForEntry,
 } from "./kit/context-rules.js";
+import {
+  normalizeWalletFactoryConfig,
+  validateStoredFactoryApproval,
+  type NormalizedWalletFactory,
+} from "./kit/wallet-factory.js";
+import { connectFactoryWallet } from "./kit/wallet-factory-ops.js";
 import { normalizeSignatureExpirationLedger } from "./kit/auth-payload.js";
 import { toAuthEntry, type AuthEntryInput } from "./kit/auth-entry-input.js";
 import {
@@ -259,6 +267,10 @@ export class SmartAccountKit {
   public readonly ed25519VerifierAddress?: string;
   /** Default constructor policies applied to new wallets, if configured. */
   private readonly defaultPolicies?: PolicyConfig[];
+  /** Configured wallet factories when running in connect-only factory mode. */
+  private readonly walletFactories?: readonly NormalizedWalletFactory[];
+  /** Caches successful `rpc.getNetwork()` passphrase verification. */
+  private rpcNetworkVerified = false;
   private readonly timeoutInSeconds: number;
   private readonly signatureExpirationLedgers: number;
   private readonly probeRuleIds?: {
@@ -474,6 +486,13 @@ export class SmartAccountKit {
     this.webauthnVerifierAddress = config.webauthnVerifierAddress;
     this.ed25519VerifierAddress = config.ed25519VerifierAddress;
     this.defaultPolicies = config.defaultPolicies;
+    this.walletFactories = normalizeWalletFactoryConfig({
+      walletFactories: config.walletFactories,
+      webauthnVerifierAddress: this.webauthnVerifierAddress,
+      acceptedWasmHashes: this.acceptedWasmHashes,
+      acceptedBirthWasmHashes: this.acceptedBirthWasmHashes,
+      defaultPolicies: this.defaultPolicies,
+    });
     this.timeoutInSeconds = config.timeoutInSeconds ?? 30;
     this.signatureExpirationLedgers = config.signatureExpirationLedgers ?? LEDGERS_PER_HOUR; // ~1 hour
 
@@ -583,8 +602,29 @@ export class SmartAccountKit {
               ...credentials.filter((c) => c.credentialId !== this._credentialId),
             ]
           : credentials;
+        if (this.walletFactories) {
+          return ordered.find((credential) => {
+            if (
+              credential.isPrimary === false &&
+              (credential.associationVerified !== true ||
+                credential.contextRuleId === undefined)
+            ) {
+              return false;
+            }
+            return validateStoredFactoryApproval({
+              credential,
+              contractId,
+              networkPassphrase: this.networkPassphrase,
+              webauthnVerifierAddress: this.webauthnVerifierAddress,
+              rpId: this.rpId,
+              factories: this.walletFactories!,
+              acceptedBirthWasmHashes: this.acceptedBirthWasmHashes,
+            }).valid;
+          });
+        }
         return ordered.find(
           (credential) =>
+            !credential.factoryApproval &&
             credential.deploymentStatus === "deployed" &&
             credential.birthWasmHash !== undefined &&
             credential.creationTransactionHash !== undefined &&
@@ -627,6 +667,12 @@ export class SmartAccountKit {
         this.submitDeploymentTx(tx, credentialId, options),
       deriveContractAddress: (credentialIdBuffer) =>
         deriveContractAddress(credentialIdBuffer, this.deployerKeypair.publicKey(), this.networkPassphrase),
+      walletFactories: this.walletFactories,
+      networkPassphrase: this.networkPassphrase,
+      webauthnVerifierAddress: this.webauthnVerifierAddress,
+      rpId: this.rpId,
+      acceptedBirthWasmHashes: this.acceptedBirthWasmHashes,
+      verifyRpcNetwork: () => this.verifyRpcNetwork(),
     });
 
     this.multiSigners = new MultiSignerManagerClass({
@@ -811,6 +857,28 @@ export class SmartAccountKit {
   }
 
   /**
+   * Lazily verify that the configured RPC endpoint serves `networkPassphrase`.
+   * Caches successful checks only so transient transport failures can retry.
+   * @internal
+   */
+  private async verifyRpcNetwork(): Promise<void> {
+    if (this.rpcNetworkVerified) return;
+    if (typeof this.rpc.getNetwork !== "function") return;
+    const network = await this.rpc.getNetwork();
+    if (network.passphrase !== this.networkPassphrase) {
+      throw new ValidationError(
+        `RPC network passphrase "${network.passphrase}" does not match configured networkPassphrase "${this.networkPassphrase}"`,
+        SmartAccountErrorCode.INVALID_CONFIG,
+        {
+          expected: this.networkPassphrase,
+          actual: network.passphrase,
+        }
+      );
+    }
+    this.rpcNetworkVerified = true;
+  }
+
+  /**
    * Sign an assembled transaction with the deployer keypair.
    * @internal
    */
@@ -902,6 +970,14 @@ export class SmartAccountKit {
       policies?: PolicyConfig[];
     }
   ): Promise<CreateWalletResult & { submitResult?: TransactionResult; fundResult?: TransactionResult & { amount?: number } }> {
+    if (this.walletFactories) {
+      throw new ValidationError(
+        "createWallet() is not supported when walletFactories is configured (factory mode is connect-only)",
+        SmartAccountErrorCode.INVALID_CONFIG,
+        { mode: "factory", operation: "createWallet" }
+      );
+    }
+
     // Fast-fail BEFORE the passkey ceremony when we are going to auto-submit and
     // the only submission path would fund the deploy from the shared default
     // deployer over RPC — so a misconfig does not orphan a freshly-created
@@ -1054,21 +1130,60 @@ export class SmartAccountKit {
    * await kit.connectWallet({ fresh: true });
    * ```
    */
-  async connectWallet(options?: {
-    /** Use specific credential ID */
-    credentialId?: string;
-    /** Use specific contract ID */
-    contractId?: string;
-    /** Ignore stored session, always prompt user */
-    fresh?: boolean;
-    /** Prompt user if no stored session (default: false) */
-    prompt?: boolean;
-  }): Promise<ConnectWalletResult | null> {
+  async connectWallet(options?: ConnectWalletOptions): Promise<ConnectWalletResult | null> {
+    if (this.walletFactories) {
+      return connectFactoryWallet(
+        {
+          storage: this.storage,
+          rpc: this.rpc,
+          networkPassphrase: this.networkPassphrase,
+          sessionExpiryMs: this.sessionExpiryMs,
+          acceptedWasmHashes: this.acceptedWasmHashes,
+          acceptedBirthWasmHashes: this.acceptedBirthWasmHashes,
+          webauthnVerifierAddress: this.webauthnVerifierAddress,
+          rpId: this.rpId,
+          allowedOrigins: this.allowedOrigins,
+          factories: this.walletFactories,
+          webAuthn: this.webAuthn,
+          readContextRuleWithLedger: (nextContractId, contextRuleId) => {
+            const wallet = new SmartAccountClient({
+              contractId: nextContractId,
+              networkPassphrase: this.networkPassphrase,
+              rpcUrl: this.rpcUrl,
+            });
+            return readContextRuleWithLedger(wallet, contextRuleId, {
+              rpc: this.rpc,
+              contractId: nextContractId,
+              networkPassphrase: this.networkPassphrase,
+              timeoutInSeconds: this.timeoutInSeconds,
+            });
+          },
+          verifyRpcNetwork: () => this.verifyRpcNetwork(),
+          events: this.events,
+          setConnectedState: (nextContractId, nextCredentialId) =>
+            this.setConnectedState(nextContractId, nextCredentialId),
+          getConnectionSeq: () => this._connectionSeq,
+          clearConnectedStateIfMatches: (contractId, credentialId, expectedSeq) => {
+            if (
+              (expectedSeq === undefined || this._connectionSeq === expectedSeq) &&
+              this._contractId === contractId &&
+              this._credentialId === credentialId
+            ) {
+              this.clearConnectedState();
+              this.events.emit("walletDisconnected", { contractId });
+            }
+          },
+        },
+        options
+      );
+    }
+
     return connectWallet(
       {
         storage: this.storage,
         events: this.events,
         rpId: this.rpId,
+        networkPassphrase: this.networkPassphrase,
         webAuthn: this.webAuthn,
         connectWithCredentials: (
           credentialId,
@@ -1188,6 +1303,8 @@ export class SmartAccountKit {
       events: this.events,
       clearConnectedState: () => this.clearConnectedState(),
       getContractId: () => this._contractId,
+      provenanceMode: this.walletFactories ? "factory" : "deployer",
+      networkPassphrase: this.networkPassphrase,
     });
   }
 
@@ -1602,14 +1719,14 @@ export class SmartAccountKit {
    * wallet after the upgrade.
    *
    * @param newWasmHash - The new contract WASM hash (32-byte hash as hex string
-   *   or Buffer)
+   *   or Uint8Array)
    * @returns Assembled transaction that upgrades the contract when signed and sent
    * @throws {ValidationError} If the hash is not 32 bytes, is not accepted, or
    *   has no known digest scheme
    * @throws Error if not connected to a wallet
    */
   async upgrade(
-    newWasmHash: string | Buffer | Uint8Array
+    newWasmHash: string | Uint8Array
   ): Promise<Awaited<ReturnType<SmartAccountClient["upgrade"]>>> {
     const { wallet, contractId } = this.requireWallet();
     const wasmHash = assertUpgradeTarget(

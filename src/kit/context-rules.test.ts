@@ -136,7 +136,7 @@ describe("context-rules", () => {
     });
 
     expect(buildInvocationContextTypes(entry)).toEqual([
-      { tag: "CreateContract", values: [wasmHash] },
+      { tag: "CreateContract", values: [new Uint8Array(wasmHash)] },
     ]);
   });
 

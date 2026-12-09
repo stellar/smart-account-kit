@@ -26,6 +26,7 @@ import {
   readInstanceWasmHash,
 } from "../utils.js";
 import {
+  SmartAccountErrorCode,
   ValidationError,
   WalletAmbiguousError,
   WalletCodeNotAcceptedError,
@@ -46,6 +47,7 @@ import {
   type WalletBirthVerificationDeps,
   type WalletBirthResult,
 } from "./wallet-provenance.js";
+import { networkIdHex } from "./wallet-factory.js";
 
 export interface FreshOwnershipProof {
   response: AuthenticationResponseJSON;
@@ -169,6 +171,8 @@ export async function createWallet(
       credentialId,
       connectedAt: now,
       expiresAt: now + (deps.sessionExpiryMs ?? DEFAULT_SESSION_EXPIRY_MS),
+      provenanceMode: "deployer",
+      networkId: networkIdHex(deps.networkPassphrase),
     });
   }
 
@@ -203,7 +207,9 @@ export function sessionsMatch(
     a.contractId === b.contractId &&
     a.credentialId === b.credentialId &&
     a.connectedAt === b.connectedAt &&
-    a.expiresAt === b.expiresAt
+    a.expiresAt === b.expiresAt &&
+    a.provenanceMode === b.provenanceMode &&
+    a.networkId === b.networkId
   );
 }
 
@@ -212,6 +218,7 @@ export async function connectWallet(
     storage: StorageAdapter;
     events: SmartAccountEventEmitter;
     rpId?: string;
+    networkPassphrase?: string;
     webAuthn: {
       startAuthentication: (args: { optionsJSON: PublicKeyCredentialRequestOptionsJSON }) => Promise<AuthenticationResponseJSON>;
     };
@@ -284,7 +291,12 @@ export async function connectWallet(
       }
     };
 
-    if (session) {
+    const foreignMode = session?.provenanceMode === "factory";
+    const foreignNetwork =
+      session?.networkId !== undefined &&
+      deps.networkPassphrase !== undefined &&
+      session.networkId !== networkIdHex(deps.networkPassphrase);
+    if (session && !foreignMode && !foreignNetwork) {
       if (session.expiresAt && Date.now() > session.expiresAt) {
         await invalidateStaleSession(session, true);
       } else {
@@ -400,6 +412,17 @@ export async function connectWithCredentials(
   let usedDerivedCandidate = false;
   if (credentialId) {
     credential = await deps.storage.get(credentialId);
+    if (
+      credential &&
+      credential.factoryApproval !== undefined &&
+      credential.deploymentStatus === "deployed"
+    ) {
+      throw new ValidationError(
+        `Cannot connect or overwrite verified wallet-factory credential ${credentialId} in deployer mode; use separate storage namespaces for deployer and factory kits`,
+        SmartAccountErrorCode.INVALID_CONFIG,
+        { credentialId, mode: "deployer" }
+      );
+    }
     if (!contractId && credential?.contractId) {
       contractId = credential.contractId;
     }
@@ -430,7 +453,11 @@ export async function connectWithCredentials(
       xdr.ScVal.scvLedgerKeyContractInstance()
     );
   } catch {
-    if (credential && credential.deploymentStatus !== "failed") {
+    if (
+      credential &&
+      !credential.factoryApproval &&
+      credential.deploymentStatus !== "failed"
+    ) {
       await deps.storage.update(credentialId, {
         deploymentStatus: "pending",
       });
@@ -498,11 +525,13 @@ export async function connectWithCredentials(
 
   const localPrimary =
     credential !== null &&
+    !credential.factoryApproval &&
     credential.contractId === contractId &&
     credential.isPrimary !== false &&
     credential.birthConstructorArgsHash !== undefined;
   const localSecondary =
     credential !== null &&
+    !credential.factoryApproval &&
     credential.contractId === contractId &&
     credential.isPrimary === false &&
     credential.associationVerified === true &&
@@ -667,6 +696,7 @@ export async function connectWithCredentials(
           creationTransactionHash: birth.birth.creationTransactionHash,
           creationLedger: birth.birth.creationLedger,
           birthConstructorArgsHash: birth.birth.constructorArgsHash,
+          factoryApproval: undefined,
         }
       : {
           credentialId,
@@ -692,6 +722,7 @@ export async function connectWithCredentials(
           creationTransactionHash: birth.birth.creationTransactionHash,
           creationLedger: birth.birth.creationLedger,
           birthConstructorArgsHash: birth.birth.constructorArgsHash,
+          factoryApproval: undefined,
         };
   await deps.storage.save(verifiedCredential);
 
@@ -701,6 +732,8 @@ export async function connectWithCredentials(
     credentialId,
     connectedAt: now,
     expiresAt: now + deps.sessionExpiryMs,
+    provenanceMode: "deployer",
+    networkId: networkIdHex(deps.networkPassphrase),
   });
 
   deps.setConnectedState(contractId, credentialId);
@@ -720,6 +753,7 @@ function candidateFromStoredCredential(
 ): WalletCandidate | undefined {
   if (
     !credential ||
+    credential.factoryApproval !== undefined ||
     credential.contractId !== contractId ||
     !credential.birthWasmHash ||
     !credential.creationTransactionHash ||
@@ -743,11 +777,33 @@ export async function disconnect(
     events: SmartAccountEventEmitter;
     clearConnectedState: () => void;
     getContractId: () => string | undefined;
+    provenanceMode?: "deployer" | "factory";
+    networkPassphrase?: string;
   }
 ): Promise<void> {
   const contractId = deps.getContractId();
   deps.clearConnectedState();
-  await deps.storage.clearSession();
+
+  const shouldScopeClear =
+    (deps.provenanceMode !== undefined || deps.networkPassphrase !== undefined) &&
+    typeof deps.storage.getSession === "function";
+  if (shouldScopeClear) {
+    const session = await deps.storage.getSession();
+    if (session) {
+      const expectedMode = deps.provenanceMode ?? "deployer";
+      const sessionMode = session.provenanceMode ?? "deployer";
+      const modeMatches = sessionMode === expectedMode;
+      const networkMatches =
+        deps.networkPassphrase === undefined ||
+        session.networkId === undefined ||
+        session.networkId === networkIdHex(deps.networkPassphrase);
+      if (modeMatches && networkMatches) {
+        await deps.storage.clearSession();
+      }
+    }
+  } else {
+    await deps.storage.clearSession();
+  }
 
   if (contractId) {
     deps.events.emit("walletDisconnected", { contractId });

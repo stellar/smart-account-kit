@@ -29,4 +29,18 @@ describe("package root exports", () => {
       sdk.SmartAccountErrorCode.AUTH_DIGEST_SCHEME_UNKNOWN
     );
   });
+
+  it("exports the experimental wallet-factory surface without internal helpers", () => {
+    expect(typeof sdk.deriveFactoryWalletAddress).toBe("function");
+    expect(typeof sdk.verifyFactoryBirth).toBe("function");
+    expect(new sdk.WalletNotFoundError("not found").code).toBe(
+      sdk.SmartAccountErrorCode.WALLET_NOT_FOUND
+    );
+    expect(new sdk.WalletFactoryError("CFACTORY", "missing", "missing").code).toBe(
+      sdk.SmartAccountErrorCode.WALLET_FACTORY_UNVERIFIED
+    );
+    expect("recoverP256PublicKeys" in sdk).toBe(false);
+    expect("KNOWN_WALLET_FACTORY_BUILDS" in sdk).toBe(false);
+    expect("WALLET_FACTORY_SCHEMES" in sdk).toBe(false);
+  });
 });

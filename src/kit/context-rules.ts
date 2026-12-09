@@ -9,7 +9,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { base64UrlEncode, bytesEqual, bytesToHex, toCompatBuffer } from "../bytes.js";
+import { base64UrlEncode, bytesEqual, bytesToHex } from "../bytes.js";
 import type {
   ContextRule,
   ContextRuleType,
@@ -187,12 +187,12 @@ async function hydrateContextRuleIds(
   };
 }
 
-async function readContextRuleFromRpc(
+async function readContextRuleFromRpcWithLedger(
   wallet: ContextRuleQueryClient,
   contextRuleId: number,
   deps: Required<Pick<ContextRuleReadDeps, "rpc" | "contractId" | "networkPassphrase">> &
     ContextRuleReadDeps
-): Promise<ContextRule> {
+): Promise<{ rule: ContextRule; latestLedger?: number }> {
   const tx = new TransactionBuilder(READ_ONLY_SIM_ACCOUNT, {
     fee: BASE_FEE,
     networkPassphrase: deps.networkPassphrase,
@@ -229,7 +229,11 @@ async function readContextRuleFromRpc(
       "Context rule decoding requires the generated contract spec on the wallet client"
     );
   }
-  return decodeContextRuleWithSpec(wallet.spec, retval);
+  const latestLedger =
+    typeof sim.latestLedger === "number" && Number.isSafeInteger(sim.latestLedger)
+      ? sim.latestLedger
+      : undefined;
+  return { rule: decodeContextRuleWithSpec(wallet.spec, retval), latestLedger };
 }
 
 /**
@@ -313,32 +317,39 @@ function rawSimulationRetval(
   }
 }
 
+export async function readContextRuleWithLedger(
+  wallet: ContextRuleQueryClient,
+  contextRuleId: number,
+  deps?: ContextRuleReadDeps
+): Promise<{ rule: ContextRule; latestLedger?: number }> {
+  if (hasRpcReadConfig(deps)) {
+    const { rule, latestLedger } = await readContextRuleFromRpcWithLedger(
+      wallet,
+      contextRuleId,
+      deps
+    );
+    return { rule: await hydrateContextRuleIds(wallet, rule), latestLedger };
+  }
+
+  const ruleTx = await wallet.get_context_rule({ context_rule_id: contextRuleId });
+
+  if (wallet.spec) {
+    const retval = rawSimulationRetval(ruleTx);
+    if (retval) {
+      const rule = decodeContextRuleWithSpec(wallet.spec, retval);
+      return { rule: await hydrateContextRuleIds(wallet, rule) };
+    }
+  }
+  return { rule: unwrapContractResult(ruleTx.result) };
+}
+
 export async function readContextRule(
   wallet: ContextRuleQueryClient,
   contextRuleId: number,
   deps?: ContextRuleReadDeps
 ): Promise<ContextRule> {
-  if (hasRpcReadConfig(deps)) {
-    const rule = await readContextRuleFromRpc(wallet, contextRuleId, deps);
-    return hydrateContextRuleIds(wallet, rule);
-  }
-
-  const ruleTx = await wallet.get_context_rule({ context_rule_id: contextRuleId });
-
-  // Prefer the missing-id shim: `.result` runs the bindings' plain
-  // funcResToNative, which FAILS against a deployed contract that omits the
-  // aligned signer_ids/policy_ids fields. When the wallet client exposes its
-  // spec and we can reach the raw retval, decode + hydrate through the same
-  // shim the RPC path uses. Fall back to `.result` only when neither is
-  // available (spec-conformant results and test doubles decode fine that way).
-  if (wallet.spec) {
-    const retval = rawSimulationRetval(ruleTx);
-    if (retval) {
-      const rule = decodeContextRuleWithSpec(wallet.spec, retval);
-      return hydrateContextRuleIds(wallet, rule);
-    }
-  }
-  return unwrapContractResult(ruleTx.result);
+  const { rule } = await readContextRuleWithLedger(wallet, contextRuleId, deps);
+  return rule;
 }
 
 export async function listContextRules(
@@ -597,7 +608,7 @@ function extractCreateContractContextType(
     case "contractExecutableWasm":
       return {
         tag: "CreateContract",
-        values: [toCompatBuffer(executable.wasmHash.toBytes())],
+        values: [new Uint8Array(executable.wasmHash.toBytes())],
       };
     case "contractExecutableExternalRef": {
       const ref = executable.externalRef;

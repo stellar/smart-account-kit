@@ -11,11 +11,11 @@ import type { rpc } from "@stellar/stellar-sdk";
 import type { RegistrationResponseJSON } from "@simplewebauthn/browser";
 import {
   base64UrlDecode,
+  base64UrlDecodeStrict,
   base64UrlEncode,
   bytesToHex,
   concatBytes,
   hexToBytes,
-  toCompatBuffer,
   utf8ToBytes,
 } from "./bytes.js";
 
@@ -179,19 +179,19 @@ export function stroopsToXlm(stroops: bigint | number): number {
  * The key_data format is: pubkey (65 bytes) + credentialId (variable bytes)
  *
  * @param publicKey - The 65-byte uncompressed secp256r1 public key
- * @param credentialId - The credential ID (as base64url string or Buffer)
- * @returns Concatenated key_data as Buffer
+ * @param credentialId - The credential ID (as base64url string or Uint8Array)
+ * @returns Concatenated key_data as Uint8Array
  */
 export function buildKeyData(
   publicKey: Uint8Array,
-  credentialId: string | Buffer | Uint8Array
-): Buffer {
+  credentialId: string | Uint8Array
+): Uint8Array {
   const credentialIdBytes =
     typeof credentialId === "string"
       ? base64UrlDecode(credentialId)
       : credentialId;
 
-  return toCompatBuffer(concatBytes(publicKey, credentialIdBytes));
+  return concatBytes(publicKey, credentialIdBytes);
 }
 
 // ============================================================================
@@ -199,12 +199,80 @@ export function buildKeyData(
 // ============================================================================
 
 /**
+ * Decode a strict, canonical, unpadded base64url string into bytes.
+ *
+ * Enforces an encoded-length ceiling BEFORE decoding to avoid unbounded
+ * allocation, rejects non-base64url characters, padding (`=`), whitespace, and
+ * non-canonical trailing bit patterns where `base64url.encode(decoded) !== input`.
+ */
+export function decodeCanonicalBase64Url(
+  input: unknown,
+  options?: { minBytes?: number; maxBytes?: number }
+): Uint8Array | undefined {
+  if (typeof input !== "string") {
+    return undefined;
+  }
+  const minBytes = options?.minBytes ?? 0;
+  if (input.length === 0) {
+    return minBytes === 0 ? new Uint8Array(0) : undefined;
+  }
+  if (options?.maxBytes !== undefined) {
+    const maxEncodedLen = Math.ceil((options.maxBytes * 4) / 3);
+    if (input.length > maxEncodedLen) {
+      return undefined;
+    }
+  }
+  const decoded = base64UrlDecodeStrict(input);
+  if (!decoded) {
+    return undefined;
+  }
+  if (decoded.length < minBytes) {
+    return undefined;
+  }
+  if (options?.maxBytes !== undefined && decoded.length > options.maxBytes) {
+    return undefined;
+  }
+  return decoded;
+}
+
+/**
+ * Derive a Soroban contract address from an address preimage (`G...` or `C...`)
+ * and an already-computed 32-byte salt.
+ */
+export function contractIdFromSalt(
+  deployerAddress: string,
+  salt: Uint8Array,
+  networkPassphrase: string
+): string {
+  if (salt.length !== 32) {
+    throw new ValidationError(
+      `Contract salt must be 32 bytes (got ${salt.length})`,
+      SmartAccountErrorCode.INVALID_INPUT,
+      { length: salt.length }
+    );
+  }
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(utf8ToBytes(networkPassphrase)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({
+          address: Address.fromString(deployerAddress).toScAddress(),
+          salt,
+        })
+      ),
+    })
+  );
+
+  return StrKey.encodeContract(hash(preimage.toXdr()));
+}
+
+/**
  * Derive a contract address from a credential ID.
  *
  * Uses the Stellar contract ID preimage to deterministically derive
  * the contract address from the deployer and credential ID.
  *
- * @param credentialId - The credential ID buffer
+ * @param credentialId - The credential ID bytes
  * @param deployerPublicKey - The deployer's public key string
  * @param networkPassphrase - The network passphrase
  * @returns The derived contract address (C...)
@@ -214,19 +282,11 @@ export function deriveContractAddress(
   deployerPublicKey: string,
   networkPassphrase: string
 ): string {
-  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-    new xdr.HashIdPreimageContractId({
-      networkId: hash(utf8ToBytes(networkPassphrase)),
-      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({
-          address: Address.fromString(deployerPublicKey).toScAddress(),
-          salt: hash(credentialId),
-        })
-      ),
-    })
+  return contractIdFromSalt(
+    deployerPublicKey,
+    hash(credentialId),
+    networkPassphrase
   );
-
-  return StrKey.encodeContract(hash(preimage.toXdr()));
 }
 
 /**

@@ -32,16 +32,20 @@ export type {
   // Configuration
   SmartAccountConfig,
   PolicyConfig,
+  WalletFactoryConfig,
 
   // Credentials & Sessions
   StoredCredential,
+  StoredFactoryApproval,
   StoredSession,
   CredentialDeploymentStatus,
   StorageAdapter,
 
   // Results
   CreateWalletResult,
+  ConnectWalletOptions,
   ConnectWalletResult,
+  WalletCandidateSummary,
   TransactionResult,
   TransactionSuccess,
   TransactionFailure,
@@ -125,6 +129,8 @@ export {
   WalletProvenanceError,
   WalletOwnershipError,
   WalletAmbiguousError,
+  WalletNotFoundError,
+  WalletFactoryError,
   CredentialNotFoundError,
   SignerNotFoundError,
   PolicyNotFoundError,
@@ -270,6 +276,15 @@ export type {
 // Wallet Adapters
 export { StellarWalletsKitAdapter } from "./wallet-adapter.js";
 export type { StellarWalletsKitAdapterConfig } from "./wallet-adapter.js";
+
+// Experimental wallet-factory helpers
+export { deriveFactoryWalletAddress } from "./kit/wallet-factory.js";
+export type { DerivedFactoryWallet } from "./kit/wallet-factory.js";
+export { verifyFactoryBirth } from "./kit/factory-birth.js";
+export type {
+  FactoryBirthFailure,
+  FactoryBirthResult,
+} from "./kit/factory-birth.js";
 
 // Re-exported from stellar-sdk for convenience
 export { BASE_FEE } from "@stellar/stellar-sdk";

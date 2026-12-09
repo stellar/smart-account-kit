@@ -157,7 +157,7 @@ describe("SmartAccountKit top-level surface", () => {
       await SmartAccountKit.prototype.upgrade.call(kit, PREIMAGE_HASH.toUpperCase());
 
       expect(wallet.upgrade).toHaveBeenCalledWith({
-        new_wasm_hash: Buffer.from(PREIMAGE_HASH, "hex"),
+        new_wasm_hash: xdr.decodeBytes(PREIMAGE_HASH, "hex"),
         operator: "CWALLET",
       });
     });

@@ -18,7 +18,7 @@ import type {
   SpendingLimitAccountParams,
 } from "./contract-types.js";
 import { buildKeyData } from "./utils.js";
-import { bytesToHex, hexToBytes, toCompatBuffer } from "./bytes.js";
+import { bytesToHex, hexToBytes } from "./bytes.js";
 import { ValidationError, SmartAccountErrorCode } from "./errors.js";
 import { getCredentialIdFromSigner } from "./signer-utils.js";
 
@@ -82,7 +82,7 @@ export function createDelegatedSigner(publicKey: string): Signer {
  */
 export function createExternalSigner(
   verifierAddress: string,
-  keyData: Buffer | Uint8Array
+  keyData: Uint8Array
 ): Signer {
   // Validate the address format (checksum included)
   if (!StrKey.isValidContract(verifierAddress)) {
@@ -94,7 +94,7 @@ export function createExternalSigner(
   }
   return {
     tag: "External",
-    values: [verifierAddress, toCompatBuffer(keyData)],
+    values: [verifierAddress, new Uint8Array(keyData)],
   };
 }
 
@@ -106,7 +106,7 @@ export function createExternalSigner(
  *
  * @param webauthnVerifierAddress - WebAuthn verifier contract address
  * @param publicKey - 65-byte secp256r1 uncompressed public key
- * @param credentialId - Base64URL credential ID or Buffer
+ * @param credentialId - Base64URL credential ID or raw bytes
  * @returns Signer object for use in context rules
  *
  * @example
@@ -121,7 +121,7 @@ export function createExternalSigner(
 export function createWebAuthnSigner(
   webauthnVerifierAddress: string,
   publicKey: Uint8Array,
-  credentialId: string | Buffer | Uint8Array
+  credentialId: string | Uint8Array
 ): Signer {
   const keyData = buildKeyData(publicKey, credentialId);
   return createExternalSigner(webauthnVerifierAddress, keyData);
@@ -147,7 +147,7 @@ export function createWebAuthnSigner(
  */
 export function createEd25519Signer(
   ed25519VerifierAddress: string,
-  publicKey: Buffer | Uint8Array
+  publicKey: Uint8Array
 ): Signer {
   if (publicKey.length !== 32) {
     throw new ValidationError(
@@ -227,7 +227,7 @@ export function createCallContractContext(contractAddress: string): ContextRuleT
  * ```
  */
 export function createCreateContractContext(
-  wasmHash: string | Buffer | Uint8Array
+  wasmHash: string | Uint8Array
 ): ContextRuleType {
   let hashBytes: Uint8Array;
   if (typeof wasmHash === "string") {
@@ -249,11 +249,11 @@ export function createCreateContractContext(
         { actualLength: wasmHash.length }
       );
     }
-    hashBytes = wasmHash;
+    hashBytes = new Uint8Array(wasmHash);
   }
   return {
     tag: "CreateContract",
-    values: [toCompatBuffer(hashBytes)],
+    values: [hashBytes],
   };
 }
 

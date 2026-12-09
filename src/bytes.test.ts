@@ -1,7 +1,8 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   base64Decode,
   base64UrlDecode,
+  base64UrlDecodeStrict,
   base64UrlEncode,
   bytesEqual,
   bytesToHex,
@@ -9,15 +10,12 @@ import {
   compareBytes,
   concatBytes,
   hexToBytes,
-  toCompatBuffer,
   utf8ByteLength,
   utf8ToBytes,
 } from "./bytes.js";
+import { decodeCanonicalBase64Url } from "./utils.js";
 
 describe("bytes helpers", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
 
   describe("base64url / base64", () => {
     it("encodes bytes and UTF-8 strings identically to Node Buffer base64url", () => {
@@ -60,6 +58,49 @@ describe("bytes helpers", () => {
         );
         expect(base64UrlDecode(sample)).toEqual(expected);
       }
+    });
+
+    it("strictly validates canonical unpadded base64url inputs", () => {
+      // Valid round-trips across mod-3 lengths return owned plain Uint8Array
+      for (const len of [0, 1, 2, 3, 16, 191, 192]) {
+        const bytes = Uint8Array.from({ length: len }, (_, i) => (i * 37) & 0xff);
+        const encoded = base64UrlEncode(bytes);
+        const decoded = base64UrlDecodeStrict(encoded);
+        expect(decoded).toBeInstanceOf(Uint8Array);
+        expect(Buffer.isBuffer(decoded)).toBe(false);
+        expect(decoded).toEqual(bytes);
+      }
+
+      // Rejects non-canonical or invalid inputs
+      const invalidCases = [
+        "AA=", // padding
+        "AA==", // double padding
+        "ab+c", // standard base64 '+'
+        "ab/c", // standard base64 '/'
+        " ab", // leading whitespace
+        "ab ", // trailing whitespace
+        "a\nb", // embedded newline
+        "a", // len % 4 === 1
+        "abcde", // len % 4 === 1
+        "AB", // non-zero trailing 4 bits (canonical for [0x00] is "AA")
+        "AAB", // non-zero trailing 2 bits (canonical for [0x00, 0x00] is "AAA")
+      ];
+      for (const bad of invalidCases) {
+        expect(base64UrlDecodeStrict(bad), `expected undefined for ${JSON.stringify(bad)}`).toBeUndefined();
+      }
+
+      // Enforces 1..191 byte boundary in decodeCanonicalBase64Url
+      const bytes191 = new Uint8Array(191).fill(0x5a);
+      const bytes192 = new Uint8Array(192).fill(0x5a);
+      expect(
+        decodeCanonicalBase64Url(base64UrlEncode(bytes191), { minBytes: 1, maxBytes: 191 })
+      ).toEqual(bytes191);
+      expect(
+        decodeCanonicalBase64Url(base64UrlEncode(bytes192), { minBytes: 1, maxBytes: 191 })
+      ).toBeUndefined();
+      expect(
+        decodeCanonicalBase64Url("", { minBytes: 1, maxBytes: 191 })
+      ).toBeUndefined();
     });
   });
 
@@ -124,26 +165,7 @@ describe("bytes helpers", () => {
     });
   });
 
-  describe("toCompatBuffer", () => {
-    it("returns a fresh Buffer when globalThis.Buffer exists", () => {
-      const src = new Uint8Array([1, 2, 3]);
-      const result = toCompatBuffer(src);
-      expect(Buffer.isBuffer(result)).toBe(true);
-      expect(result.toString("hex")).toBe("010203");
-      src[0] = 99;
-      expect(result[0]).toBe(1);
-    });
-
-    it("returns a fresh Uint8Array copy when globalThis.Buffer is undefined", () => {
-      vi.stubGlobal("Buffer", undefined);
-      const src = new Uint8Array([1, 2, 3]);
-      const result = toCompatBuffer(src);
-      expect(result).toBeInstanceOf(Uint8Array);
-      expect(Array.from(result)).toEqual([1, 2, 3]);
-      src[0] = 99;
-      expect(result[0]).toBe(1);
-    });
-
+  describe("views and large inputs", () => {
     it("handles non-zero byteOffset views and large inputs cleanly", () => {
       const backing = new Uint8Array(12);
       for (let i = 0; i < backing.length; i += 1) backing[i] = i + 1;
@@ -151,15 +173,8 @@ describe("bytes helpers", () => {
 
       expect(bytesToHex(slice)).toBe("0405060708");
       expect(base64UrlEncode(slice)).toBe(Buffer.from(slice).toString("base64url"));
-      expect(toCompatBuffer(slice)).toEqual(Buffer.from([4, 5, 6, 7, 8]));
       expect(bytesEqual(slice, new Uint8Array([4, 5, 6, 7, 8]))).toBe(true);
       expect(compareBytes(slice, new Uint8Array([4, 5, 6, 7, 9]))).toBe(-1);
-
-      vi.stubGlobal("Buffer", undefined);
-      const copied = toCompatBuffer(slice);
-      expect(Array.from(copied)).toEqual([4, 5, 6, 7, 8]);
-      backing[3] = 0xff;
-      expect(copied[0]).toBe(4);
 
       const large = new Uint8Array(65_536);
       for (let i = 0; i < large.length; i += 1) large[i] = i & 0xff;

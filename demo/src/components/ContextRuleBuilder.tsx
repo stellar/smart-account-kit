@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
-import { Buffer } from "buffer";
+import { xdr } from "@stellar/stellar-sdk";
 import type {
   SmartAccountKit,
   StoredCredential,
@@ -198,8 +198,7 @@ export function ContextRuleBuilder({
         setContractAddress(editingRule.context_type.values[0] as string);
       } else if (editingRule.context_type.tag === "CreateContract") {
         setContextType("create_contract");
-        const hashBytes = Buffer.from(editingRule.context_type.values[0]);
-        setWasmHash(hashBytes.toString("hex"));
+        setWasmHash(xdr.encodeBytes(editingRule.context_type.values[0], "hex"));
       } else if (editingRule.context_type.tag === "CreateContractExternalRef") {
         setContextType("create_contract_external_ref");
         setRefOwner(editingRule.context_type.values[0]);
@@ -441,14 +440,14 @@ export function ContextRuleBuilder({
       if (!registered) {
         throw new Error("Failed to register Ed25519 signer");
       }
-      const publicKey = Buffer.from(registered.publicKey, "hex");
+      const publicKey = xdr.decodeBytes(registered.publicKey, "hex");
 
       if (
         signers.some(
           (s) =>
             s.type === "ed25519" &&
             s.publicKey &&
-            Buffer.from(s.publicKey).toString("hex") === registered.publicKey
+            xdr.encodeBytes(s.publicKey, "hex") === registered.publicKey
         )
       ) {
         setError("This Ed25519 signer is already added");
@@ -1232,7 +1231,7 @@ export function ContextRuleBuilder({
       addEd25519FromSecret={addEd25519FromSecret}
       canSignEd25519={(signer) =>
         signer.tag === "External" &&
-        kit.externalSigners.canSignEd25519(signer.values[1] as Buffer)
+        kit.externalSigners.canSignEd25519(signer.values[1])
       }
     />
   </>

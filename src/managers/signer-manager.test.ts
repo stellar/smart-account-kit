@@ -235,4 +235,24 @@ describe("SignerManager", () => {
 
     await expect(manager.idOf(makeDelegatedSigner(1))).rejects.toThrow();
   });
+
+  it("does not save a phantom credential or emit credentialCreated when add_signer assembly fails", async () => {
+    const deps = makeDeps();
+    deps.wallet.add_signer.mockRejectedValue(new Error("simulation failed"));
+    const manager = new SignerManager({
+      ...deps,
+      createPasskey: vi.fn().mockResolvedValue({
+        rawResponse: { response: { transports: ["internal"] } },
+        credentialId: "dGVzdC1jcmVk",
+        publicKey: new Uint8Array(65).fill(4),
+      }),
+      webauthnVerifierAddress: "CCAAAAA",
+    });
+
+    await expect(manager.addPasskey(0, "App", "alice")).rejects.toThrow(
+      "simulation failed"
+    );
+    expect(deps.storage.save).not.toHaveBeenCalled();
+    expect(deps.events.emit).not.toHaveBeenCalled();
+  });
 });

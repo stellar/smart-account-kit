@@ -40,6 +40,7 @@ import {
   signerMatchesCredential,
   verifyAssertionClaims,
 } from "./kit/wallet-provenance.js";
+import { buildWebAuthnSignatureBytes } from "./kit/auth-payload.js";
 import { base64UrlEncode, bytesToHex, concatBytes, utf8ToBytes } from "./bytes.js";
 
 const LEGACY_WASM_HASH = Object.keys(KNOWN_AUTH_DIGEST_SCHEMES)[0]!;
@@ -276,13 +277,23 @@ describe("browser environments without global Buffer (#43)", () => {
     if (!bomResult.ok) {
       expect(bomResult.reason).toBe("client_data");
     }
+
+    // 7. WebAuthn signature-bytes encoding without Buffer
+    const sigBytes = buildWebAuthnSignatureBytes({
+      authenticator_data: new Uint8Array([1, 1, 1, 1]),
+      client_data: new Uint8Array([2, 2, 2, 2]),
+      signature: new Uint8Array(64).fill(3),
+    });
+    expect(sigBytes).toBeInstanceOf(Uint8Array);
+    expect(bytesToHex(sigBytes)).toContain("61757468656e74696361746f725f64617461");
   });
 
-  it("preserves Buffer instances on public 0.11.x outputs and signer callbacks when global Buffer exists", async () => {
+  it("returns plain Uint8Array (not Buffer) on public outputs and signer callbacks even when global Buffer exists (#48)", async () => {
     const keypair = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(9));
     const signer = new Ed25519Signer(keypair, VERIFIER_ADDRESS);
-    expect(Buffer.isBuffer(signer.publicKey)).toBe(true);
-    expect(signer.publicKey.toString("hex")).toBe(bytesToHex(keypair.rawPublicKey()));
+    expect(signer.publicKey).toBeInstanceOf(Uint8Array);
+    expect(Buffer.isBuffer(signer.publicKey)).toBe(false);
+    expect(bytesToHex(signer.publicKey)).toBe(bytesToHex(keypair.rawPublicKey()));
 
     const entry = makeAuthEntry(WALLET_ADDRESS);
     const digest = computeEntryAuthDigest(
@@ -292,18 +303,22 @@ describe("browser environments without global Buffer (#43)", () => {
       [0],
       "preimage-v1"
     );
-    expect(Buffer.isBuffer(digest.signaturePayload)).toBe(true);
-    expect(Buffer.isBuffer(digest.authDigest)).toBe(true);
+    expect(digest.signaturePayload).toBeInstanceOf(Uint8Array);
+    expect(Buffer.isBuffer(digest.signaturePayload)).toBe(false);
+    expect(digest.authDigest).toBeInstanceOf(Uint8Array);
+    expect(Buffer.isBuffer(digest.authDigest)).toBe(false);
 
     const sig = signer.signAuthDigest(digest.authDigest);
-    expect(Buffer.isBuffer(sig)).toBe(true);
+    expect(sig).toBeInstanceOf(Uint8Array);
+    expect(Buffer.isBuffer(sig)).toBe(false);
 
     let receivedHex = "";
     const customSigner: AuthDigestSigner = {
       signer: signer.signer,
-      signAuthDigest(authDigest: Buffer) {
-        expect(Buffer.isBuffer(authDigest)).toBe(true);
-        receivedHex = authDigest.toString("hex");
+      signAuthDigest(authDigest: Uint8Array) {
+        expect(authDigest).toBeInstanceOf(Uint8Array);
+        expect(Buffer.isBuffer(authDigest)).toBe(false);
+        receivedHex = bytesToHex(authDigest);
         return signer.signAuthDigest(authDigest);
       },
     };
@@ -313,6 +328,6 @@ describe("browser environments without global Buffer (#43)", () => {
       contextRuleIds: [0],
       expiration: 12345,
     });
-    expect(receivedHex).toBe(digest.authDigest.toString("hex"));
+    expect(receivedHex).toBe(bytesToHex(digest.authDigest));
   });
 });

@@ -157,6 +157,7 @@ const kit = new SmartAccountKit({
 | `indexerUrl` | `string \| false` | No | Custom indexer base URL, or `false` to disable indexing |
 | `indexerAuthToken` | `string` | No | Provider token sent as `Authorization: Bearer <token>` (not needed for Mercury's public reads) |
 | `contextRuleProbe` | `object` | No | Bounded on-chain fallback for active-rule discovery |
+| `walletFactories` | `WalletFactoryConfig[]` | No | **Experimental.** Connect-only immutable wallet-factory mode (`{ address, factoryWasmHash, accountWasmHash, label? }[]`). Disables `createWallet()` and `credentials.deploy()` — see [wallet-factory security notes](./docs/security-wallet-factories.md) |
 | `relayerUrl` | `string` | No | Relayer proxy URL for fee sponsoring |
 
 #### Deployer keypair
@@ -279,7 +280,7 @@ import { SmartAccountKit } from 'smart-account-kit';
 | `signAuthEntry(authEntry, { contextRuleIds, ... })` | Sign a single auth entry (low-level). The caller selects the rule IDs; the SDK does not read them from the entry. Accepts either an SDK 17 XDR object or a base64 XDR string ([cross-SDK base64 boundary](#cross-sdk-and-base64-xdr-auth-entries)) |
 | `execute(target, targetFn, targetArgs)` | Build a smart-account-mediated contract call |
 | `executeAndSubmit(target, targetFn, targetArgs, options?)` | Build + sign + submit a smart-account-mediated call |
-| `upgrade(newWasmHash)` | Build an upgrade transaction (32-byte hex string or `Buffer`) |
+| `upgrade(newWasmHash)` | Build an upgrade transaction (32-byte hex string or `Uint8Array`) |
 | `fundWallet(nativeTokenContract, options?)` | Fund the wallet via Friendbot (testnet only). The temporary Friendbot account pays its own fee, so this submits through RPC unless `options.forceMethod` is set |
 | `transfer(tokenContract, recipient, amount, options?)` | Passkey token transfer (signed as a direct token invocation, so token-scoped context rules and their policies apply) |
 | `getContractDetailsFromIndexer(contractId)` | Get contract details from the indexer |
@@ -338,7 +339,7 @@ const oneShot = await kit.executeAndSubmit('CTARGET...', 'set_config', [owner, t
 
 // Upgrade the account's WASM (self-authorized). The target must be in
 // `acceptedWasmHashes` and have a known digest scheme.
-const upgradeTx = await kit.upgrade('203e2970...'); // 32-byte hex or Buffer
+const upgradeTx = await kit.upgrade('203e2970...'); // 32-byte hex or Uint8Array
 await kit.signAndSubmitAdmin(upgradeTx);
 
 // Disconnect
@@ -603,6 +604,7 @@ const available = kit.externalSigners.canSignFor('GABC...');
 Ed25519 keys authenticate as `External(ed25519Verifier, publicKey)` signers that sign the auth digest directly. Configure the verifier once, register a local keypair, add it to a rule, then sign through `kit.multiSigners`.
 
 ```typescript
+import { xdr } from '@stellar/stellar-sdk';
 import { createEd25519Signer } from 'smart-account-kit';
 
 const kit = new SmartAccountKit({
@@ -616,7 +618,7 @@ const { address, publicKey } = kit.externalSigners.addEd25519FromSecret('S...');
 // 2. Add it as a signer on a context rule
 const ed25519Signer = createEd25519Signer(
   kit.ed25519VerifierAddress!,
-  Buffer.from(publicKey, 'hex') // 32-byte key data
+  xdr.decodeBytes(publicKey, 'hex') // 32-byte Uint8Array key data
 );
 await kit.signAndSubmitAdmin(await kit.signers.addBatch(0, [ed25519Signer]));
 
@@ -633,7 +635,7 @@ import { Ed25519Signer, computeEntryAuthDigest } from 'smart-account-kit';
 import type { AuthDigestSigner } from 'smart-account-kit';
 
 const signer = Ed25519Signer.fromSecret('S...', ed25519VerifierAddress);
-signer.publicKey; // 32-byte Buffer
+signer.publicKey; // 32-byte Uint8Array
 signer.address;   // G-address form
 ```
 

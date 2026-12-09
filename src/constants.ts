@@ -126,7 +126,7 @@ export const LEDGERS_PER_DAY = 17280;
 /** Approximate number of ledgers per week */
 export const LEDGERS_PER_WEEK = 120960;
 
-/** Buffer ledgers for auth entry expiration to ensure they don't expire during signing */
+/** Margin ledgers for auth entry expiration to ensure they don't expire during signing */
 export const AUTH_ENTRY_EXPIRATION_BUFFER = 100;
 
 // ============================================================================

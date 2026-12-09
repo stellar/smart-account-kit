@@ -12,11 +12,11 @@ import type { StorageAdapter, StoredCredential, StoredSession } from "../types.j
 function cloneCredential(credential: StoredCredential): StoredCredential {
   return {
     ...credential,
-    publicKey:
-      typeof Buffer !== "undefined" && Buffer.isBuffer(credential.publicKey)
-        ? Buffer.from(credential.publicKey)
-        : new Uint8Array(credential.publicKey),
+    publicKey: new Uint8Array(credential.publicKey),
     ...(credential.transports ? { transports: [...credential.transports] } : {}),
+    ...(credential.factoryApproval
+      ? { factoryApproval: { ...credential.factoryApproval } }
+      : {}),
   };
 }
 

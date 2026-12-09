@@ -35,7 +35,15 @@ async function check(specifier, expectedExports) {
 }
 
 console.log("Node ESM import smoke test:");
-await check("smart-account-kit", ["SmartAccountKit", "RelayerClient", "Ed25519Signer"]);
+await check("smart-account-kit", [
+  "SmartAccountKit",
+  "RelayerClient",
+  "Ed25519Signer",
+  "deriveFactoryWalletAddress",
+  "verifyFactoryBirth",
+  "WalletFactoryError",
+  "WalletNotFoundError",
+]);
 await check("smart-account-kit/storage", ["MemoryStorage", "IndexedDBStorage"]);
 
 // Browser-like smoke test: run in a fresh child process with globalThis.Buffer
@@ -62,14 +70,17 @@ try {
           signAuthEntryWithSigners,
           createEd25519Signer,
           createCreateContractContext,
+          deriveFactoryWalletAddress,
           generateChallenge,
         } = await import("smart-account-kit");
         await import("smart-account-kit/storage");
+        const { recoverP256PublicKeys } = await import("./dist/kit/p256-recovery.js");
 
         const wasmHash = Object.keys(KNOWN_AUTH_DIGEST_SCHEMES)[0];
         const verifier = Address.contract(new Uint8Array(32).fill(1)).toString();
         const wallet = Address.contract(new Uint8Array(32).fill(2)).toString();
         const target = Address.contract(new Uint8Array(32).fill(3)).toString();
+        const factory = Address.contract(new Uint8Array(32).fill(4)).toString();
 
         const kit = new SmartAccountKit({
           rpcUrl: "https://soroban-testnet.stellar.org",
@@ -79,6 +90,59 @@ try {
           storage: new MemoryStorage(),
         });
         if (kit.isConnected !== false) throw new Error("Unexpected initial connection state");
+
+        const factoryKit = new SmartAccountKit({
+          rpcUrl: "https://soroban-testnet.stellar.org",
+          networkPassphrase: Networks.TESTNET,
+          accountWasmHash: wasmHash,
+          webauthnVerifierAddress: verifier,
+          rpId: "app.example.com",
+          allowedOrigins: ["https://app.example.com"],
+          walletFactories: [
+            {
+              address: factory,
+              factoryWasmHash: "aa".repeat(32),
+              accountWasmHash: wasmHash,
+            },
+          ],
+          storage: new MemoryStorage(),
+        });
+        if (factoryKit.isConnected !== false) throw new Error("Unexpected factory kit state");
+
+        const pubkey = new Uint8Array(65);
+        pubkey[0] = 0x04;
+        pubkey.fill(0x22, 1);
+        const derived = deriveFactoryWalletAddress({
+          factory,
+          networkPassphrase: Networks.TESTNET,
+          webauthnVerifierAddress: verifier,
+          publicKey: pubkey,
+          credentialId: new Uint8Array(16).fill(0x33),
+        });
+        if (!derived.contractId.startsWith("C") || derived.salt.length !== 32) {
+          throw new Error("Unexpected factory derivation result");
+        }
+
+        // Exercise P-256 public-key recovery with a real WebCrypto ECDSA signature
+        // (zero Buffer, end-to-end check of @noble/curves/nist.js in Buffer-free ESM).
+        const ecKey = await crypto.subtle.generateKey(
+          { name: "ECDSA", namedCurve: "P-256" },
+          true,
+          ["sign", "verify"]
+        );
+        const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", ecKey.publicKey));
+        const msg = new Uint8Array(32).fill(0x11);
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", msg));
+        const sig = new Uint8Array(
+          await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, ecKey.privateKey, msg)
+        );
+        const recovered = recoverP256PublicKeys(digest, sig);
+        const matched = recovered.some(
+          (k) => k.length === rawPub.length && k.every((b, i) => b === rawPub[i])
+        );
+        if (!matched) {
+          throw new Error("Recovered P-256 keys did not include WebCrypto public key without Buffer");
+        }
 
         if (generateChallenge().length < 20) throw new Error("Invalid challenge");
         const kp = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(5));
@@ -134,37 +198,35 @@ try {
   console.log(`  FAIL Buffer-free smoke test:\n${detail}`);
 }
 
-// Static guard: ensure no compiled JS module under dist/ introduces an
-// unguarded global Buffer reference outside the two explicitly guarded sites.
+// Static guard: ensure no compiled JS or emitted .d.ts file under dist/
+// references global Buffer anywhere in code or public declarations.
 const distDir = fileURLToPath(new URL("../dist", import.meta.url));
-const allowedBufferFiles = new Set(["bytes.js", "storage/memory.js"]);
-function collectJsFiles(dir) {
+function collectDistFiles(dir) {
   const results = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
-      results.push(...collectJsFiles(full));
-    } else if (entry.endsWith(".js")) {
+      results.push(...collectDistFiles(full));
+    } else if (entry.endsWith(".js") || entry.endsWith(".d.ts")) {
       results.push(full);
     }
   }
   return results;
 }
-for (const file of collectJsFiles(distDir)) {
+for (const file of collectDistFiles(distDir)) {
   const rel = relative(distDir, file).replace(/\\/g, "/");
-  if (allowedBufferFiles.has(rel)) continue;
   const content = readFileSync(file, "utf8");
   // Strip single-line and multi-line comments before scanning for `\bBuffer\b`.
   const codeOnly = content
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
   if (/\bBuffer\b/.test(codeOnly)) {
-    failures.push(`dist/${rel}: unexpected Buffer reference in compiled JS`);
-    console.log(`  FAIL dist/${rel}: unexpected Buffer reference in compiled JS`);
+    failures.push(`dist/${rel}: unexpected Buffer reference`);
+    console.log(`  FAIL dist/${rel}: unexpected Buffer reference`);
   }
 }
 if (!failures.some((f) => f.includes("unexpected Buffer reference"))) {
-  console.log("  ok  dist/**/*.js static Buffer scan (0 unguarded references)");
+  console.log("  ok  dist/**/*.{js,d.ts} static Buffer scan (0 references)");
 }
 
 if (failures.length) {

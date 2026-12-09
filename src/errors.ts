@@ -6,6 +6,8 @@
  * @packageDocumentation
  */
 
+import type { WalletCandidateSummary } from "./types.js";
+
 /**
  * Error codes for Smart Account Kit operations.
  */
@@ -23,6 +25,7 @@ export enum SmartAccountErrorCode {
   WALLET_OWNERSHIP_UNVERIFIED = 2006,
   WALLET_AMBIGUOUS = 2007,
   AUTH_DIGEST_SCHEME_UNKNOWN = 2008,
+  WALLET_FACTORY_UNVERIFIED = 2009,
 
   // Credential errors (3xxx)
   CREDENTIAL_NOT_FOUND = 3001,
@@ -95,9 +98,11 @@ export class SmartAccountError extends Error {
     this.cause = options?.cause;
 
     // Maintain proper stack trace in V8 environments
-    if (Error.captureStackTrace) {
-      Error.captureStackTrace(this, SmartAccountError);
-    }
+    (
+      Error as ErrorConstructor & {
+        captureStackTrace?(targetObject: object, constructorOpt?: Function): void;
+      }
+    ).captureStackTrace?.(this, SmartAccountError);
   }
 
   /**
@@ -225,15 +230,93 @@ export class WalletOwnershipError extends SmartAccountError {
   }
 }
 
+/** Error thrown when no wallet matches the passkey across configured factories. */
+export class WalletNotFoundError extends SmartAccountError {
+  readonly credentialId?: string;
+  readonly checked?: readonly { readonly factory: string; readonly contractId: string }[];
+
+  constructor(
+    message: string,
+    context?: {
+      credentialId?: string;
+      checked?: readonly { readonly factory: string; readonly contractId: string }[];
+    }
+  ) {
+    const clonedChecked = context?.checked?.map((entry) =>
+      Object.freeze({ factory: entry.factory, contractId: entry.contractId })
+    );
+    const clonedContext = context
+      ? {
+          ...(context.credentialId !== undefined
+            ? { credentialId: context.credentialId }
+            : {}),
+          ...(clonedChecked !== undefined ? { checked: clonedChecked } : {}),
+        }
+      : undefined;
+    super(message, SmartAccountErrorCode.WALLET_NOT_FOUND, {
+      context: clonedContext,
+    });
+    this.name = "WalletNotFoundError";
+    this.credentialId = context?.credentialId;
+    this.checked = clonedChecked ? Object.freeze(clonedChecked) : undefined;
+  }
+}
+
+/** Error thrown when a configured wallet factory fails on-chain verification. */
+export class WalletFactoryError extends SmartAccountError {
+  readonly factory: string;
+  readonly reason: string;
+
+  constructor(
+    factory: string,
+    reason: string,
+    message: string,
+    extra?: Record<string, unknown>
+  ) {
+    super(
+      `Wallet factory ${factory} failed verification (${reason}). ${message}`,
+      SmartAccountErrorCode.WALLET_FACTORY_UNVERIFIED,
+      { context: { factory, reason, ...extra } }
+    );
+    this.name = "WalletFactoryError";
+    this.factory = factory;
+    this.reason = reason;
+  }
+}
+
 /** Error thrown when discovery requires an explicit wallet selection. */
 export class WalletAmbiguousError extends SmartAccountError {
-  constructor(contractIds: readonly string[]) {
+  readonly contractIds: readonly string[];
+  readonly credentialId?: string;
+  readonly candidates?: readonly WalletCandidateSummary[];
+
+  constructor(
+    contractIds: readonly string[],
+    options?: {
+      credentialId?: string;
+      candidates?: readonly WalletCandidateSummary[];
+    }
+  ) {
+    const detachedIds = Object.freeze([...contractIds]);
+    const detachedCandidates = options?.candidates
+      ? Object.freeze(options.candidates.map((c) => Object.freeze({ ...c })))
+      : undefined;
+    const context: Record<string, unknown> = { contractIds: [...detachedIds] };
+    if (options?.credentialId !== undefined) {
+      context.credentialId = options.credentialId;
+    }
+    if (detachedCandidates !== undefined) {
+      context.candidates = detachedCandidates.map((c) => ({ ...c }));
+    }
     super(
       "Multiple wallet candidates require an explicit contract selection",
       SmartAccountErrorCode.WALLET_AMBIGUOUS,
-      { context: { contractIds } }
+      { context }
     );
     this.name = "WalletAmbiguousError";
+    this.contractIds = detachedIds;
+    this.credentialId = options?.credentialId;
+    this.candidates = detachedCandidates;
   }
 }
 
